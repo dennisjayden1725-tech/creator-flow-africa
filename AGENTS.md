@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## App architecture
+- Keep the creator feed and watchable videos publicly accessible, and isolate account-owned creator tools behind the managed authentication gate so shared video links remain crawlable.
