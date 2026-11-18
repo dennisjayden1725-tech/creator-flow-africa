@@ -31,3 +31,4 @@ use the editor.
 
 ## App architecture
 - Keep the creator feed and watchable videos publicly accessible, and isolate account-owned creator tools behind the managed authentication gate so shared video links remain crawlable.
+- Put app-owned signed storage operations behind authenticated TanStack server functions; this stack does not use Supabase Edge Functions for application features.
