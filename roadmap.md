@@ -1,14 +1,11 @@
-# Project requirements
+# Loop requirements
 
-- [ ] Build mobile-first Veer short-video feed, watching, creator uploads, and dashboard.
-- [x] Add database enforcement for a 30 MB per-video limit and two uploads per creator per rolling 24 hours.
-- [x] Add one view per user/device per video per rolling 24 hours; paid-tier views require five watched seconds.
-- [ ] Use duration threshold: <90 seconds is banner-only; 90 seconds or longer is 5-second skippable VAST pre-roll plus banner.
-- [ ] Apply 70% creator share to all videos and read verified ad impressions; until an ad provider is configured, impressions remain zero.
-- [ ] Set off-screen feed videos to preload="none" and add Adsterra-ready banner/Social Bar placements.
-- [ ] Connect Cloudflare account access for R2 direct uploads; user declined the connection card, so live storage awaits a connection.
-- [ ] Enable payout request at ZAR 350.
-- [ ] Add Cloud data tables and row-level access policies.
-- [ ] Wire signup with email/password and unique @username only; do not collect bank payout details.
-- [ ] Show earnings with an illustrative R25 gross revenue per 1,000 verified ad impressions; do not execute payouts.
-- [ ] Validate feed/dashboard interaction and build status; commit changes.
+- [ ] Rename platform presentation to Loop and apply tagline “Keep watching. Keep earning.”
+- [ ] Build mobile-first public creator feed and watch pages, sign-in, upload, and creator dashboard.
+- [ ] Enforce a 25 MB upload cap, minimum upload duration of 90 seconds, and two uploads per creator per rolling 24 hours.
+- [ ] Securely sign direct Cloudflare R2 uploads and save the resulting public MP4 URL to videos.playback_url.
+- [ ] Request the five named R2 settings through the secure secret form after the signing endpoint is implemented.
+- [ ] Keep feed video preload set to none off-screen and provide Adsterra-ready banners, Social Bar slots, and 5-second skippable VAST pre-roll for 90-second videos.
+- [ ] Count one view per user/device per video per rolling 24 hours; monetized views require five watched seconds.
+- [ ] Preserve 70% creator share and R350 payout threshold; show the provisional R25/1,000-impression estimate until real ad reporting exists.
+- [ ] Add tests for the 25 MB cap, 90-second minimum, and 2-per-24-hour upload limit; verify preview, then commit.

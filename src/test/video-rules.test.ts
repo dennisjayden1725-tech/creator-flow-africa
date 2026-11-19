@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  estimateCreatorEarnings,
+  isMonetizedView,
+  MAX_VIDEO_BYTES,
+  validateUpload,
+} from "@/lib/video-rules";
+
+describe("Loop video rules", () => {
+  it("accepts a 25 MB file and rejects one byte over", () => {
+    expect(validateUpload(MAX_VIDEO_BYTES, 90, 0)).toBeNull();
+    expect(validateUpload(MAX_VIDEO_BYTES + 1, 90, 0)).toBe("file-too-large");
+  });
+
+  it("requires a video duration of at least 90 seconds", () => {
+    expect(validateUpload(MAX_VIDEO_BYTES, 89.99, 0)).toBe("duration-too-short");
+    expect(validateUpload(MAX_VIDEO_BYTES, 90, 0)).toBeNull();
+  });
+
+  it("allows two uploads in 24 hours and blocks the third", () => {
+    expect(validateUpload(MAX_VIDEO_BYTES, 90, 1)).toBeNull();
+    expect(validateUpload(MAX_VIDEO_BYTES, 90, 2)).toBe("upload-limit-reached");
+  });
+
+  it("counts a monetized view only after five seconds", () => {
+    expect(isMonetizedView(90, 4.99)).toBe(false);
+    expect(isMonetizedView(90, 5)).toBe(true);
+  });
+
+  it("uses the 70 percent share only as an estimate until impressions are reported", () => {
+    expect(estimateCreatorEarnings(1000)).toBe(17.5);
+    expect(estimateCreatorEarnings(0)).toBe(0);
+  });
+});

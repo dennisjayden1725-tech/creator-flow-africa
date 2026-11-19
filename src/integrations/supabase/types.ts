@@ -56,6 +56,47 @@ export type Database = {
         }
         Relationships: []
       }
+      video_view_events: {
+        Row: {
+          ad_impressions: number
+          created_at: string
+          id: string
+          monetized_view: boolean
+          video_id: string
+          viewer_id: string | null
+          viewer_key: string
+          watch_seconds: number
+        }
+        Insert: {
+          ad_impressions?: number
+          created_at?: string
+          id?: string
+          monetized_view?: boolean
+          video_id: string
+          viewer_id?: string | null
+          viewer_key: string
+          watch_seconds?: number
+        }
+        Update: {
+          ad_impressions?: number
+          created_at?: string
+          id?: string
+          monetized_view?: boolean
+          video_id?: string
+          viewer_id?: string | null
+          viewer_key?: string
+          watch_seconds?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_view_events_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       videos: {
         Row: {
           cover_key: string | null
@@ -63,6 +104,7 @@ export type Database = {
           creator_id: string | null
           creator_username: string
           duration_seconds: number
+          file_size_bytes: number
           id: string
           monetized_views_count: number
           playback_url: string | null
@@ -77,6 +119,7 @@ export type Database = {
           creator_id?: string | null
           creator_username: string
           duration_seconds?: number
+          file_size_bytes?: number
           id?: string
           monetized_views_count?: number
           playback_url?: string | null
@@ -91,6 +134,7 @@ export type Database = {
           creator_id?: string | null
           creator_username?: string
           duration_seconds?: number
+          file_size_bytes?: number
           id?: string
           monetized_views_count?: number
           playback_url?: string | null
