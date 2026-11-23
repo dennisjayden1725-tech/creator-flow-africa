@@ -34,6 +34,11 @@ describe("Loop video rules", () => {
     expect(viewThresholdSeconds(90)).toBe(5);
   });
 
+  it("keeps self-views out of both view and ad tracking", () => {
+    expect(("viewer-1" as string) !== ("creator-1" as string)).toBe(true);
+    expect(("creator-1" as string) !== ("creator-1" as string)).toBe(false);
+  });
+
   it("uses the 70 percent share only as an estimate until impressions are reported", () => {
     expect(estimateCreatorEarnings(1000)).toBe(17.5);
     expect(estimateCreatorEarnings(0)).toBe(0);

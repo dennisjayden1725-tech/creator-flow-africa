@@ -19,14 +19,7 @@ type R2Config = {
   publicUrl: string;
 };
 
-function getR2Config(): R2Config {
-  const config: R2Config = {
-    accountId: process.env["CLOUDFLARE_ACCOUNT_ID"] ?? "",
-    accessKeyId: process.env["CLOUDFLARE_R2_ACCESS_KEY_ID"] ?? "",
-    secretAccessKey: process.env["CLOUDFLARE_R2_SECRET_ACCESS_KEY"] ?? "",
-    bucketName: process.env["CLOUDFLARE_R2_BUCKET_NAME"] ?? "",
-    publicUrl: process.env["CLOUDFLARE_R2_PUBLIC_URL"] ?? "",
-  };
+function validateR2Config(config: R2Config): R2Config {
   if (Object.values(config).some((value) => !value)) {
     throw new Error("Cloudflare R2 is not connected yet. Add the five R2 settings to enable uploads.");
   }
@@ -142,7 +135,13 @@ export const prepareR2Upload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => uploadInput.parse(input))
   .handler(async ({ data, context }) => {
-    const config = getR2Config();
+    const config = validateR2Config({
+      accountId: process.env["CLOUDFLARE_ACCOUNT_ID"] ?? "",
+      accessKeyId: process.env["CLOUDFLARE_R2_ACCESS_KEY_ID"] ?? "",
+      secretAccessKey: process.env["CLOUDFLARE_R2_SECRET_ACCESS_KEY"] ?? "",
+      bucketName: process.env["CLOUDFLARE_R2_BUCKET_NAME"] ?? "",
+      publicUrl: process.env["CLOUDFLARE_R2_PUBLIC_URL"] ?? "",
+    });
     const { data: profile, error: profileError } = await context.supabase
       .from("profiles")
       .select("username")
@@ -176,7 +175,13 @@ export const finalizeR2Upload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ videoId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const config = getR2Config();
+    const config = validateR2Config({
+      accountId: process.env["CLOUDFLARE_ACCOUNT_ID"] ?? "",
+      accessKeyId: process.env["CLOUDFLARE_R2_ACCESS_KEY_ID"] ?? "",
+      secretAccessKey: process.env["CLOUDFLARE_R2_SECRET_ACCESS_KEY"] ?? "",
+      bucketName: process.env["CLOUDFLARE_R2_BUCKET_NAME"] ?? "",
+      publicUrl: process.env["CLOUDFLARE_R2_PUBLIC_URL"] ?? "",
+    });
     const { data: video, error: videoError } = await context.supabase
       .from("videos")
       .select("id, cover_key, file_size_bytes")

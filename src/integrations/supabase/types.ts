@@ -97,6 +97,41 @@ export type Database = {
           },
         ]
       }
+      video_watch_sessions: {
+        Row: {
+          consumed_at: string | null
+          id: string
+          started_at: string
+          video_id: string
+          viewer_id: string | null
+          viewer_key: string
+        }
+        Insert: {
+          consumed_at?: string | null
+          id?: string
+          started_at?: string
+          video_id: string
+          viewer_id?: string | null
+          viewer_key: string
+        }
+        Update: {
+          consumed_at?: string | null
+          id?: string
+          started_at?: string
+          video_id?: string
+          viewer_id?: string | null
+          viewer_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_watch_sessions_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       videos: {
         Row: {
           cover_key: string | null
@@ -188,7 +223,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      finish_video_watch_session: {
+        Args: { p_watch_seconds: number; p_watch_session_id: string }
+        Returns: string
+      }
+      start_video_watch_session: {
+        Args: { p_video_id: string; p_viewer_key: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
