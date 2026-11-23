@@ -5,6 +5,7 @@ import {
   isMonetizedView,
   MAX_VIDEO_BYTES,
   validateUpload,
+  viewThresholdSeconds,
 } from "@/lib/video-rules";
 
 describe("Loop video rules", () => {
@@ -26,6 +27,11 @@ describe("Loop video rules", () => {
   it("counts a monetized view only after five seconds", () => {
     expect(isMonetizedView(90, 4.99)).toBe(false);
     expect(isMonetizedView(90, 5)).toBe(true);
+  });
+
+  it("allows a regular short-video view after one second", () => {
+    expect(viewThresholdSeconds(89)).toBe(1);
+    expect(viewThresholdSeconds(90)).toBe(5);
   });
 
   it("uses the 70 percent share only as an estimate until impressions are reported", () => {

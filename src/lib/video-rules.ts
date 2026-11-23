@@ -24,6 +24,10 @@ export function isMonetizedView(durationSeconds: number, watchedSeconds: number)
   return durationSeconds >= MIN_VIDEO_DURATION_SECONDS && watchedSeconds >= MONETIZED_VIEW_SECONDS;
 }
 
+export function viewThresholdSeconds(durationSeconds: number): number {
+  return durationSeconds >= MIN_VIDEO_DURATION_SECONDS ? MONETIZED_VIEW_SECONDS : 1;
+}
+
 export function estimateCreatorEarnings(impressions: number): number {
   return (impressions / 1000) * ESTIMATED_GROSS_ZAR_PER_THOUSAND_IMPRESSIONS * CREATOR_REVENUE_SHARE;
 }
