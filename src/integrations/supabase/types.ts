@@ -40,16 +40,28 @@ export type Database = {
       }
       profiles: {
         Row: {
+          account_number: string | null
+          bank_holder: string | null
+          bank_name: string | null
+          branch_code: string | null
           created_at: string
           id: string
           username: string
         }
         Insert: {
+          account_number?: string | null
+          bank_holder?: string | null
+          bank_name?: string | null
+          branch_code?: string | null
           created_at?: string
           id: string
           username: string
         }
         Update: {
+          account_number?: string | null
+          bank_holder?: string | null
+          bank_name?: string | null
+          branch_code?: string | null
           created_at?: string
           id?: string
           username?: string

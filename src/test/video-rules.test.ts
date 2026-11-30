@@ -10,28 +10,28 @@ import {
 
 describe("Loop video rules", () => {
   it("accepts a 25 MB file and rejects one byte over", () => {
-    expect(validateUpload(MAX_VIDEO_BYTES, 90, 0)).toBeNull();
-    expect(validateUpload(MAX_VIDEO_BYTES + 1, 90, 0)).toBe("file-too-large");
+    expect(validateUpload(MAX_VIDEO_BYTES, 60, 0)).toBeNull();
+    expect(validateUpload(MAX_VIDEO_BYTES + 1, 60, 0)).toBe("file-too-large");
   });
 
-  it("requires a video duration of at least 90 seconds", () => {
-    expect(validateUpload(MAX_VIDEO_BYTES, 89.99, 0)).toBe("duration-too-short");
-    expect(validateUpload(MAX_VIDEO_BYTES, 90, 0)).toBeNull();
+  it("requires a video duration of at least 60 seconds", () => {
+    expect(validateUpload(MAX_VIDEO_BYTES, 59.99, 0)).toBe("duration-too-short");
+    expect(validateUpload(MAX_VIDEO_BYTES, 60, 0)).toBeNull();
   });
 
   it("allows two uploads in 24 hours and blocks the third", () => {
-    expect(validateUpload(MAX_VIDEO_BYTES, 90, 1)).toBeNull();
-    expect(validateUpload(MAX_VIDEO_BYTES, 90, 2)).toBe("upload-limit-reached");
+    expect(validateUpload(MAX_VIDEO_BYTES, 60, 1)).toBeNull();
+    expect(validateUpload(MAX_VIDEO_BYTES, 60, 2)).toBe("upload-limit-reached");
   });
 
   it("counts a monetized view only after five seconds", () => {
-    expect(isMonetizedView(90, 4.99)).toBe(false);
-    expect(isMonetizedView(90, 5)).toBe(true);
+    expect(isMonetizedView(60, 4.99)).toBe(false);
+    expect(isMonetizedView(60, 5)).toBe(true);
   });
 
   it("allows a regular short-video view after one second", () => {
-    expect(viewThresholdSeconds(89)).toBe(1);
-    expect(viewThresholdSeconds(90)).toBe(5);
+    expect(viewThresholdSeconds(59)).toBe(1);
+    expect(viewThresholdSeconds(60)).toBe(5);
   });
 
   it("keeps self-views out of both view and ad tracking", () => {

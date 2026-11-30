@@ -1,5 +1,5 @@
 export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-export const MIN_VIDEO_DURATION_SECONDS = 90;
+export const MIN_VIDEO_DURATION_SECONDS = 60;
 export const MAX_UPLOADS_PER_24_HOURS = 2;
 export const MONETIZED_VIEW_SECONDS = 5;
 export const VIEW_COOLDOWN_MS = 24 * 60 * 60 * 1000;

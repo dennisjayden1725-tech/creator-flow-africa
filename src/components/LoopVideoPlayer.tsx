@@ -18,6 +18,7 @@ type LoopVideoPlayerProps = {
   fluidAds?: boolean;
   eagerPoster?: boolean;
   controls?: boolean;
+  onEnded?: () => void;
 };
 
 const DEVICE_KEY_STORAGE = "loop-device-view-key";
@@ -32,6 +33,7 @@ export function LoopVideoPlayer({
   fluidAds = false,
   eagerPoster = false,
   controls = true,
+  onEnded,
 }: LoopVideoPlayerProps) {
   const { user } = useLoopAuth();
   const mediaRef = useRef<HTMLVideoElement | null>(null);
@@ -189,6 +191,10 @@ export function LoopVideoPlayer({
       player.on("timeupdate", (_seconds, info) => {
         if (info.mediaSourceType === "source") setAdPlayback(false);
       });
+      player.on("ended", () => {
+        setPlaying(false);
+        onEnded?.();
+      });
     });
 
     return () => {
@@ -221,6 +227,10 @@ export function LoopVideoPlayer({
           controls={controls}
           onPlay={shouldLoadFluid ? undefined : handleNativePlay}
           onPause={shouldLoadFluid ? undefined : handleNativePause}
+          onEnded={() => {
+            setPlaying(false);
+            onEnded?.();
+          }}
           aria-label={`${video.title} by @${video.creator_username}`}
         />
       ) : (
@@ -243,7 +253,7 @@ export function LoopVideoPlayer({
           {message}
         </span>
       )}
-      {fluidAds && video.duration_seconds >= 90 && !isSelf && !getAdsterraVastTag() && (
+      {fluidAds && video.duration_seconds >= 60 && !isSelf && !getAdsterraVastTag() && (
         <span className="sr-only">Pre-roll slot reserved; an Adsterra VAST tag is not configured.</span>
       )}
       {!video.playback_url && (

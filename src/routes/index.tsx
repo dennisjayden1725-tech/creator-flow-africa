@@ -96,7 +96,7 @@ function FeedPage() {
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <Badge className="gap-1"><BadgeCheck className="size-3" /> Founding Creator</Badge>
                         <span className="rounded-md border border-border bg-background/85 px-2 py-1 text-xs">
-                          {video.duration_seconds >= 90 ? "Creator tier" : "Short & sweet"}
+                          {video.duration_seconds >= 60 ? "Creator tier" : "Short & sweet"}
                         </span>
                       </div>
                       <p className="font-bold">@{video.creator_username}</p>
