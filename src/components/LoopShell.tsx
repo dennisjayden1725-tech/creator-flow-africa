@@ -88,6 +88,14 @@ export function LoopShell({ children }: LoopShellProps) {
 
         {children}
 
+        <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground sm:px-7">
+          <p>Loop Media · Keep watching. Keep earning.</p>
+          <p className="mt-1">
+            <Link to="/terms" className="underline-offset-4 hover:underline">Terms</Link> ·{" "}
+            <Link to="/privacy" className="underline-offset-4 hover:underline">Privacy</Link>
+          </p>
+        </footer>
+
         <nav aria-label="Mobile navigation" className="mobile-safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-3 border-t border-border bg-background/95 px-2 pt-2 backdrop-blur-md lg:hidden">
           {navigation.map(({ to, label, icon: Icon }) => (
             <Button key={to} asChild variant="ghost" size="sm" className="h-12 flex-col gap-1 text-xs">

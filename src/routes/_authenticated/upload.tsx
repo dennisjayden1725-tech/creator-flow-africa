@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertCircle, CheckCircle2, Loader2, Upload, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
@@ -46,7 +46,6 @@ function durationToText(seconds: number): string {
 }
 
 function UploadPage() {
-  const navigate = useNavigate();
   const { user } = useLoopAuth();
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
