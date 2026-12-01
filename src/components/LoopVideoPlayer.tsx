@@ -253,7 +253,7 @@ export function LoopVideoPlayer({
           {message}
         </span>
       )}
-      {fluidAds && video.duration_seconds >= 60 && !isSelf && !getAdsterraVastTag() && (
+      {fluidAds && video.duration_seconds >= 90 && !isSelf && !getAdsterraVastTag() && (
         <span className="sr-only">Pre-roll slot reserved; an Adsterra VAST tag is not configured.</span>
       )}
       {!video.playback_url && (

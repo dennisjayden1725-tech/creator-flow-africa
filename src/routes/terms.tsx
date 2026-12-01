@@ -42,7 +42,7 @@ function TermsPage() {
         <section>
           <h2 className="text-xl font-bold">3. Uploading videos</h2>
           <p className="mt-2 leading-7">
-            You may upload MP4, MOV, or WebM files up to 25 MB each. Videos must be at least 60 seconds long to
+            You may upload MP4 files up to 25 MB each. Videos must be at least 90 seconds long to
             qualify for monetization. You can upload at most 2 videos every 24 hours. You must own or have the rights
             to all content you upload. Loop Media may remove content that violates these terms.
           </p>
