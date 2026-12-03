@@ -31,19 +31,32 @@ export function LoopShell({ children }: LoopShellProps) {
           </span>
           <span>
             <span className="block text-2xl font-extrabold leading-none">Loop</span>
-            <span className="mt-1 block text-xs text-muted-foreground">Keep watching. Keep earning.</span>
+            <span className="mt-1 block text-xs text-muted-foreground">Create. Upload. Get paid.</span>
           </span>
         </Link>
 
         <nav aria-label="Main navigation" className="mt-12 grid gap-2">
-          {navigation.map(({ to, label, icon: Icon }) => (
-            <Button key={to} asChild variant="ghost" className="justify-start gap-3 px-3 text-base">
-              <Link to={to} activeProps={{ className: "bg-accent text-foreground" }}>
-                <Icon className="size-5" />
-                {label}
-              </Link>
-            </Button>
-          ))}
+          {navigation.map(({ to, label, icon: Icon }) =>
+            to === "/upload" ? (
+              <Button
+                key={to}
+                asChild
+                className="justify-start gap-3 bg-blue-600 px-3 text-base text-white hover:bg-blue-700"
+              >
+                <Link to={to} activeProps={{ className: "bg-blue-700 text-white" }}>
+                  <Icon className="size-5" />
+                  {label}
+                </Link>
+              </Button>
+            ) : (
+              <Button key={to} asChild variant="ghost" className="justify-start gap-3 px-3 text-base">
+                <Link to={to} activeProps={{ className: "bg-accent text-foreground" }}>
+                  <Icon className="size-5" />
+                  {label}
+                </Link>
+              </Button>
+            ),
+          )}
         </nav>
 
         <div className="mt-auto border-t border-border pt-5">
@@ -89,7 +102,7 @@ export function LoopShell({ children }: LoopShellProps) {
         {children}
 
         <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground sm:px-7">
-          <p>Loop Media · Keep watching. Keep earning.</p>
+          <p>Loop Media · Create. Upload. Get paid.</p>
           <p className="mt-1">
             <Link to="/terms" className="underline-offset-4 hover:underline">Terms</Link> ·{" "}
             <Link to="/privacy" className="underline-offset-4 hover:underline">Privacy</Link>
@@ -97,14 +110,28 @@ export function LoopShell({ children }: LoopShellProps) {
         </footer>
 
         <nav aria-label="Mobile navigation" className="mobile-safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-3 border-t border-border bg-background/95 px-2 pt-2 backdrop-blur-md lg:hidden">
-          {navigation.map(({ to, label, icon: Icon }) => (
-            <Button key={to} asChild variant="ghost" size="sm" className="h-12 flex-col gap-1 text-xs">
-              <Link to={to} activeProps={{ className: "text-primary" }}>
-                <Icon className="size-5" />
-                {label}
-              </Link>
-            </Button>
-          ))}
+          {navigation.map(({ to, label, icon: Icon }) =>
+            to === "/upload" ? (
+              <Button
+                key={to}
+                asChild
+                size="sm"
+                className="h-12 flex-col gap-1 bg-blue-600 text-xs text-white hover:bg-blue-700"
+              >
+                <Link to={to} activeProps={{ className: "bg-blue-700 text-white" }}>
+                  <Icon className="size-5" />
+                  {label}
+                </Link>
+              </Button>
+            ) : (
+              <Button key={to} asChild variant="ghost" size="sm" className="h-12 flex-col gap-1 text-xs">
+                <Link to={to} activeProps={{ className: "text-primary" }}>
+                  <Icon className="size-5" />
+                  {label}
+                </Link>
+              </Button>
+            ),
+          )}
         </nav>
       </div>
     </div>

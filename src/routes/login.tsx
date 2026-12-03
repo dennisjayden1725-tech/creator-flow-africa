@@ -14,7 +14,7 @@ export const Route = createFileRoute("/login")({
       { title: "Sign in or join Loop" },
       { name: "description", content: "Create a Loop creator account with your email and a unique username." },
       { property: "og:title", content: "Join Loop creators" },
-      { property: "og:description", content: "Keep watching. Keep earning." },
+      { property: "og:description", content: "Create. Upload. Get paid." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -81,7 +81,7 @@ function LoginPage() {
     <main className="mx-auto grid min-h-[calc(100svh-8rem)] max-w-6xl items-center gap-12 px-5 py-10 pb-24 lg:grid-cols-[1fr_28rem] lg:px-10">
       <section className="hidden max-w-xl lg:block">
         <p className="flex items-center gap-2 text-sm font-bold text-primary"><CirclePlay className="size-5" /> Loop creator community</p>
-        <h1 className="mt-5 text-5xl font-extrabold leading-tight">Keep watching.<br />Keep earning.</h1>
+        <h1 className="mt-5 text-5xl font-extrabold leading-tight">Create. Upload.<br />Get paid.</h1>
         <p className="mt-5 max-w-md text-lg leading-8 text-muted-foreground">Your ideas. Your audience. Your next chapter.</p>
         <div className="mt-9 flex items-center gap-4 border-t border-border pt-5 text-sm text-muted-foreground"><span className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground"><CirclePlay /></span>Made for the next generation of African creators</div>
       </section>

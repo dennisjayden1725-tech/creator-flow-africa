@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, BadgeCheck, Heart, Play, Share2, Sparkles, Video } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, Play, Sparkles, Video } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoopVideoPlayer } from "@/components/LoopVideoPlayer";
+import { VideoActionRail } from "@/components/VideoActionRail";
 import { supabase } from "@/integrations/supabase/client";
 import { toPlayableVideo } from "@/lib/feed-data";
 import type { Tables } from "@/integrations/supabase/types";
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Loop — African creator videos" },
-      { name: "description", content: "Watch short videos from African creators on Loop. Keep watching. Keep earning." },
+      { name: "description", content: "Watch short videos from African creators on Loop. Create. Upload. Get paid." },
       { property: "og:title", content: "Loop — African creator videos" },
       { property: "og:description", content: "Discover the next wave of African creators." },
       { property: "og:type", content: "website" },
@@ -30,8 +31,6 @@ function formatViews(value: number): string {
 function FeedPage() {
   const [rows, setRows] = useState<Tables<"videos">[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [liked, setLiked] = useState<Record<string, boolean>>({});
-  const [shareMessage, setShareMessage] = useState<string | null>(null);
   const videos = useMemo(() => (rows ?? []).map(toPlayableVideo), [rows]);
 
   useEffect(() => {
@@ -56,17 +55,6 @@ function FeedPage() {
     };
   }, []);
 
-  async function shareVideo(videoId: string) {
-    const link = `${window.location.origin}/watch/${videoId}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      setShareMessage("Video link copied");
-    } catch {
-      setShareMessage(link);
-    }
-    window.setTimeout(() => setShareMessage(null), 2200);
-  }
-
   const loading = rows === null;
   const empty = !loading && !loadError && videos.length === 0;
 
@@ -78,7 +66,7 @@ function FeedPage() {
             <Sparkles className="size-4" />
             The creator feed
           </p>
-          <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">Keep watching. Keep earning.</h1>
+          <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">Create. Upload. Get paid.</h1>
         </div>
         <Button asChild variant="outline" className="hidden sm:inline-flex">
           <Link to="/upload">Post your first video <ArrowUpRight /></Link>
@@ -127,9 +115,8 @@ function FeedPage() {
               {videos.map((video, index) => {
                 const row = rows[index];
                 if (!row) return null;
-                const isLiked = liked[video.id] ?? false;
                 return (
-                  <article key={video.id} className="feed-slide grid min-h-[calc(100svh-14rem)] grid-cols-[minmax(0,1fr)_3rem] gap-2 py-2 sm:min-h-[calc(100svh-15rem)] sm:gap-3">
+                  <article key={video.id} className="feed-slide grid min-h-[calc(100svh-14rem)] grid-cols-[minmax(0,1fr)_3.5rem] gap-2 py-2 sm:min-h-[calc(100svh-15rem)] sm:gap-3">
                     <div className="relative mx-auto h-full min-h-[27rem] w-full max-w-[25rem] overflow-hidden rounded-md border border-border bg-card">
                       <LoopVideoPlayer video={video} controls />
                       <div className="feed-copy-overlay absolute inset-x-0 bottom-0 z-10 px-4 pb-4 pt-16">
@@ -148,29 +135,19 @@ function FeedPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-center justify-end gap-4 pb-5">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={isLiked ? "Unlike video" : "Like video"}
-                        aria-pressed={isLiked}
-                        className={isLiked ? "text-primary" : "text-foreground"}
-                        onClick={() => setLiked((current) => ({ ...current, [video.id]: !current[video.id] }))}
-                      >
-                        <Heart className={isLiked ? "fill-current" : ""} />
-                      </Button>
-                      <span className="-mt-3 text-[11px] text-muted-foreground">{isLiked ? "Liked" : "Like"}</span>
-                      <Button size="icon" variant="ghost" aria-label="Share video" onClick={() => void shareVideo(video.id)}>
-                        <Share2 />
-                      </Button>
-                      <span className="-mt-3 text-[11px] text-muted-foreground">Share</span>
+                    <div className="flex flex-col items-center justify-end gap-3 pb-5">
+                      <VideoActionRail
+                        videoId={video.id}
+                        playbackUrl={video.playback_url}
+                        title={video.title}
+                        likeCount={row.like_count ?? 0}
+                      />
                     </div>
                   </article>
                 );
               })}
             </div>
           )}
-          {shareMessage && <p role="status" className="fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 rounded-md border border-border bg-card px-4 py-2 text-sm shadow-lg">{shareMessage}</p>}
         </section>
 
         <aside className="hidden xl:block">

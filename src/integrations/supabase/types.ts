@@ -153,6 +153,7 @@ export type Database = {
           duration_seconds: number
           file_size_bytes: number
           id: string
+          like_count: number
           monetized_views_count: number
           playback_url: string | null
           status: string
@@ -168,6 +169,7 @@ export type Database = {
           duration_seconds?: number
           file_size_bytes?: number
           id?: string
+          like_count?: number
           monetized_views_count?: number
           playback_url?: string | null
           status?: string
@@ -183,6 +185,7 @@ export type Database = {
           duration_seconds?: number
           file_size_bytes?: number
           id?: string
+          like_count?: number
           monetized_views_count?: number
           playback_url?: string | null
           status?: string
@@ -191,6 +194,35 @@ export type Database = {
           view_count?: number
         }
         Relationships: []
+      }
+      video_likes: {
+        Row: {
+          created_at: string
+          id: string
+          user_id: string
+          video_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          user_id?: string
+          video_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          user_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_likes_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "videos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       views_log: {
         Row: {
