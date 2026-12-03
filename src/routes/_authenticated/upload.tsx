@@ -11,7 +11,6 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useLoopAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { finalizeR2Upload, prepareR2Upload } from "@/lib/r2-upload.functions";
 import {
   MAX_UPLOADS_PER_24_HOURS,
   MAX_VIDEO_BYTES,
@@ -44,6 +43,58 @@ function durationToText(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+async function prepareR2Upload(input: {
+  title: string;
+  durationSeconds: number;
+  fileSizeBytes: number;
+  mimeType: string;
+}): Promise<{ uploadUrl: string; videoId: string }> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error("Sign in to upload videos.");
+  const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-upload-url`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || typeof body.uploadUrl !== "string" || typeof body.videoId !== "string") {
+    throw new Error(
+      body && typeof body.error === "string"
+        ? body.error
+        : `Upload could not be prepared (${response.status}). Check your connection and try again.`,
+    );
+  }
+  return { uploadUrl: body.uploadUrl, videoId: body.videoId };
+}
+
+async function finalizeR2Upload(videoId: string): Promise<void> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error("Sign in to upload videos.");
+  const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-upload-url`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "finalize", videoId }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || body.ok !== true) {
+    throw new Error(
+      body && typeof body.error === "string"
+        ? body.error
+        : "Your video uploaded, but we could not publish it yet. It is saved as a draft.",
+    );
+  }
 }
 
 function UploadPage() {
@@ -153,12 +204,10 @@ function UploadPage() {
     let prepareResult: { uploadUrl: string; videoId: string };
     try {
       prepareResult = await prepareR2Upload({
-        data: {
-          title: title.trim(),
-          durationSeconds,
-          fileSizeBytes: file.size,
-          mimeType: (file.type || "video/mp4") === "video/quicktime" ? "video/quicktime" : "video/mp4",
-        },
+        title: title.trim(),
+        durationSeconds,
+        fileSizeBytes: file.size,
+        mimeType: (file.type || "video/mp4") === "video/quicktime" ? "video/quicktime" : "video/mp4",
       });
     } catch (prepareError) {
       setError(
@@ -195,7 +244,7 @@ function UploadPage() {
     setStage("finalizing");
 
     try {
-      await finalizeR2Upload({ data: { videoId: prepareResult.videoId } });
+      await finalizeR2Upload(prepareResult.videoId);
     } catch (finalizeError) {
       setError(
         finalizeError instanceof Error

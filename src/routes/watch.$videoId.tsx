@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { LoopVideoPlayer } from "@/components/LoopVideoPlayer";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
-import { demoVideoRows, toPlayableVideo } from "@/lib/feed-data";
+import { toPlayableVideo } from "@/lib/feed-data";
 
 export const Route = createFileRoute("/watch/$videoId")({
   head: () => ({

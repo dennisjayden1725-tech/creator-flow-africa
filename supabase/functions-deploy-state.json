@@ -1,4 +1,9 @@
 {
-  "projectId": "73323829",
-  "functions": {}
+  "projectId": "73402752",
+  "functions": {
+    "get-r2-upload-url": {
+      "hasChanged": false,
+      "hash": "7a93320844fc574f4313f6fd581e751185466079466900e31d6e42b3457770c7"
+    }
+  }
 }

@@ -10,13 +10,12 @@ export type LoopPlayableVideo = {
   creator_username: string;
   duration_seconds: number;
   playback_url: string | null;
-  poster: string;
+  poster: string | null;
 };
 
 type LoopVideoPlayerProps = {
   video: LoopPlayableVideo;
   fluidAds?: boolean;
-  eagerPoster?: boolean;
   controls?: boolean;
   onEnded?: () => void;
 };
@@ -31,7 +30,6 @@ function getAdsterraVastTag(): string | undefined {
 export function LoopVideoPlayer({
   video,
   fluidAds = false,
-  eagerPoster = false,
   controls = true,
   onEnded,
 }: LoopVideoPlayerProps) {
@@ -162,8 +160,7 @@ export function LoopVideoPlayer({
       player = fluidPlayer(media, {
         layoutControls: {
           primaryColor: "var(--primary)",
-          posterImage: video.poster,
-          posterImageSize: "cover",
+          ...(video.poster ? { posterImage: video.poster, posterImageSize: "cover" as const } : {}),
           preload: "none",
           autoPlay: false,
           fillToContainer: true,
@@ -221,7 +218,7 @@ export function LoopVideoPlayer({
           id={shouldLoadFluid ? `loop-fluid-${video.id}` : undefined}
           className="h-full w-full object-cover"
           src={video.playback_url}
-          poster={video.poster}
+          {...(video.poster ? { poster: video.poster } : {})}
           preload="none"
           playsInline
           controls={controls}
@@ -234,14 +231,9 @@ export function LoopVideoPlayer({
           aria-label={`${video.title} by @${video.creator_username}`}
         />
       ) : (
-        <img
-          src={video.poster}
-          alt={`${video.title} by @${video.creator_username}`}
-          className="h-full w-full object-cover"
-          loading={eagerPoster ? "eager" : "lazy"}
-          width={768}
-          height={1376}
-        />
+        <div className="grid h-full w-full place-items-center bg-muted text-center text-sm text-muted-foreground">
+          This video has no playable source yet.
+        </div>
       )}
       {isSelf && (
         <span className="absolute left-3 top-3 z-10 rounded-md border border-border bg-background/90 px-2 py-1 text-xs text-foreground">
@@ -255,11 +247,6 @@ export function LoopVideoPlayer({
       )}
       {fluidAds && video.duration_seconds >= 90 && !isSelf && !getAdsterraVastTag() && (
         <span className="sr-only">Pre-roll slot reserved; an Adsterra VAST tag is not configured.</span>
-      )}
-      {!video.playback_url && (
-        <span className="absolute bottom-3 left-3 rounded-md border border-border bg-background/80 px-2 py-1 text-xs text-foreground">
-          Creator preview
-        </span>
       )}
       {viewRecorded && isMonetizedView(video.duration_seconds, activePlaybackRef.current) && (
         <span className="sr-only">Monetized view recorded</span>
