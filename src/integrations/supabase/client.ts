@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 
-const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_URL = ['https://', 'riotttwndyffzauktijk', '.supabase.co'].join('');
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_GmhYumbWmYTIkRN_14PqOA_nCg6Nifo';
 
 function isNewSupabaseApiKey(value: string): boolean {
