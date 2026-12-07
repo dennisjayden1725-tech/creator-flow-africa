@@ -28,6 +28,7 @@ export const Route = createFileRoute("/_authenticated/upload")({
   component: UploadPage,
 });
 
+const SUPABASE_BASE_URL = ["https://", "riotttwndyffzauktijk", ".supabase.co"].join("");
 const ACCEPTED_TYPES = ["video/mp4"];
 const ACCEPTED_EXTENSIONS = [".mp4"];
 
@@ -54,7 +55,7 @@ async function prepareR2Upload(input: {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
   if (!token) throw new Error("Sign in to upload videos.");
-  const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-upload-url`;
+  const url = `${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -78,7 +79,7 @@ async function finalizeR2Upload(videoId: string): Promise<void> {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
   if (!token) throw new Error("Sign in to upload videos.");
-  const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-r2-upload-url`;
+  const url = `${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -220,28 +221,32 @@ function UploadPage() {
     }
 
     setStage("uploading");
-    setProgress(0);
+    setProgress(30);
 
-    let putResponse: Response;
     try {
-      putResponse = await fetch(prepareResult.uploadUrl, {
+      const putResponse = await fetch(prepareResult.uploadUrl, {
         method: "PUT",
-        headers: { "Content-Type": file.type || "video/mp4" },
+        headers: {
+          "Content-Type": (file.type || "video/mp4") === "video/quicktime" ? "video/quicktime" : "video/mp4",
+        },
         body: file,
       });
-    } catch {
-      setError("Network error while uploading to storage. Try again.");
-      setStage("idle");
-      return;
-    }
-    if (!putResponse.ok) {
-      setError(`Upload to storage failed (${putResponse.status}). Check your connection and try again.`);
+
+      if (!putResponse.ok) {
+        throw new Error(`Storage upload failed (${putResponse.status}). Check your R2 CORS settings.`);
+      }
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Could not upload video file to storage.",
+      );
       setStage("idle");
       return;
     }
 
-    setProgress(100);
     setStage("finalizing");
+    setProgress(85);
 
     try {
       await finalizeR2Upload(prepareResult.videoId);
@@ -249,115 +254,132 @@ function UploadPage() {
       setError(
         finalizeError instanceof Error
           ? finalizeError.message
-          : "Your video uploaded, but we could not publish it yet. It is saved as a draft.",
+          : "Could not publish video.",
       );
       setStage("idle");
       return;
     }
 
+    setProgress(100);
     setStage("done");
     setPublishedVideoId(prepareResult.videoId);
-    setUploadsToday((n) => n + 1);
-    toast.success("Your video is live on the Loop feed.");
+    setUploadsToday((prev) => prev + 1);
+    toast.success("Video published! It is now live on Loop.");
   }
 
-  const canSubmit = Boolean(file && title.trim() && durationSeconds >= MIN_VIDEO_DURATION_SECONDS && stage === "idle");
-  const remainingUploads = Math.max(0, MAX_UPLOADS_PER_24_HOURS - uploadsToday);
+  const isBusy = stage === "preparing" || stage === "uploading" || stage === "finalizing";
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-6">
-      <div className="mb-6">
-        <p className="text-sm font-semibold text-primary">Creator studio</p>
-        <h1 className="mt-1 text-3xl font-extrabold">Upload a video</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          MP4 up to 25 MB. Videos must be at least 90 seconds (1.5 minutes) to be monetized.
-        </p>
-      </div>
-
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Badge variant={remainingUploads > 0 ? "secondary" : "destructive"}>
-          {remainingUploads} of {MAX_UPLOADS_PER_24_HOURS} uploads left today
-        </Badge>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/dashboard"><Wallet className="size-4" /> Go to dashboard</Link>
-        </Button>
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Upload a video</h1>
+          <p className="text-sm text-muted-foreground">
+            MP4 up to 25 MB. Videos must be at least 90 seconds (1.5 minutes) to be monetized.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary">
+            {Math.max(0, MAX_UPLOADS_PER_24_HOURS - uploadsToday)} of {MAX_UPLOADS_PER_24_HOURS} uploads left today
+          </Badge>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/dashboard">Go to dashboard</Link>
+          </Button>
+        </div>
       </div>
 
       {error && (
         <Alert variant="destructive" className="mb-6">
-          <AlertCircle className="size-4" />
+          <AlertCircle className="h-4 w-4" />
           <AlertTitle>Upload blocked</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
-      {stage === "done" && publishedVideoId && (
-        <Alert className="mb-6 border-primary/40">
-          <CheckCircle2 className="size-4 text-primary" />
-          <AlertTitle>Your video is live</AlertTitle>
-          <AlertDescription>
-            It is now on the Loop feed. <Link to="/watch/$videoId" params={{ videoId: publishedVideoId }} className="text-primary underline-offset-4 hover:underline">Watch it</Link> or <Link to="/dashboard" className="text-primary underline-offset-4 hover:underline">view your dashboard</Link>.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <form onSubmit={submit} className="grid gap-6">
-        <div className="grid gap-2">
-          <Label htmlFor="title">Video title</Label>
-          <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Give your video a catchy title" required />
+      {stage === "done" && publishedVideoId ? (
+        <div className="rounded-xl border border-border bg-card p-6 text-center space-y-4">
+          <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-500" />
+          <h2 className="text-xl font-semibold">Your video is live on Loop!</h2>
+          <p className="text-sm text-muted-foreground">
+            Share your video link or upload another video to start earning from monetized views.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Button asChild>
+              <Link to="/watch/$videoId" params={{ videoId: publishedVideoId }}>
+                Watch your video
+              </Link>
+            </Button>
+            <Button variant="outline" onClick={resetVideo}>
+              Upload another
+            </Button>
+          </div>
         </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-6 rounded-xl border border-border bg-card p-6">
+          <div className="space-y-2">
+            <Label htmlFor="video-title">Video title</Label>
+            <Input
+              id="video-title"
+              placeholder="Give your video a catchy title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              disabled={isBusy}
+              maxLength={120}
+            />
+          </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="file">Video file</Label>
-          <Input
-            id="file"
-            type="file"
-            accept={ACCEPTED_EXTENSIONS.join(",")}
-            onChange={handleFileChange}
-            disabled={stage !== "idle" && stage !== "done"}
-            required
-          />
-          {file && (
-            <div className="mt-1 space-y-1 text-sm text-muted-foreground">
-              <p>{file.name} · {formatBytes(file.size)} · {durationToText(durationSeconds)} long</p>
-              {durationSeconds < MIN_VIDEO_DURATION_SECONDS && (
-                <p className="text-destructive">Too short — videos must be at least 90 seconds.</p>
-              )}
-              {file.size > MAX_VIDEO_BYTES && (
-                <p className="text-destructive">Too large — the maximum is 25 MB.</p>
-              )}
+          <div className="space-y-2">
+            <Label htmlFor="video-file">Video file</Label>
+            <Input
+              id="video-file"
+              type="file"
+              accept="video/mp4,.mp4"
+              onChange={handleFileChange}
+              disabled={isBusy}
+            />
+            {file && (
+              <p className="text-xs text-muted-foreground">
+                {file.name} · {formatBytes(file.size)} · {durationToText(durationSeconds)} long
+              </p>
+            )}
+          </div>
+
+          {isBusy && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {stage === "preparing" && "Preparing upload..."}
+                  {stage === "uploading" && "Uploading video to storage..."}
+                  {stage === "finalizing" && "Publishing to feed..."}
+                </span>
+                <span>{progress}%</span>
+              </div>
+              <Progress value={progress} />
             </div>
           )}
-        </div>
 
-        {(stage === "uploading" || stage === "finalizing" || stage === "preparing") && (
-          <div className="grid gap-2">
-            <Progress value={progress} />
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              {stage === "preparing" && "Preparing secure upload link…"}
-              {stage === "uploading" && "Uploading to Cloudflare R2 storage…"}
-              {stage === "finalizing" && "Publishing your video…"}
-            </p>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={!canSubmit}>
-            <Upload className="size-4" /> Publish video
-          </Button>
-          {(file || title) && stage === "idle" && (
-            <Button type="button" variant="outline" onClick={resetVideo}>
-              Clear
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={isBusy || !file || !title.trim()} className="gap-2">
+              <Upload className="h-4 w-4" />
+              {isBusy ? "Uploading..." : "Publish video"}
             </Button>
-          )}
-        </div>
-      </form>
+            {file && !isBusy && (
+              <Button type="button" variant="ghost" onClick={resetVideo}>
+                Clear
+              </Button>
+            )}
+          </div>
 
-      <p className="mt-8 text-xs leading-5 text-muted-foreground">
-        By uploading, you confirm you own the rights to this video and it follows Loop's creator guidelines.
-        Only videos at least 90 seconds long qualify for monetized views.
-      </p>
-    </main>
+          <p className="flex items-start gap-2 text-xs text-muted-foreground">
+            <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              By uploading, you confirm you own the rights to this video and it follows Loop&apos;s creator guidelines.
+              Only videos at least 90 seconds long qualify for monetized views.
+            </span>
+          </p>
+        </form>
+      )}
+    </div>
   );
 }
