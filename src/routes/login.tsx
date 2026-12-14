@@ -12,7 +12,7 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "Sign in or join Loop" },
-      { name: "description", content: "Create a Loop creator account with your email and a unique username." },
+      { name: "description", content: "Create a Loop creator account with your phone number and a unique username." },
       { property: "og:title", content: "Join Loop creators" },
       { property: "og:description", content: "Create. Upload. Get paid." },
       { property: "og:type", content: "website" },
@@ -22,12 +22,30 @@ export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
 
+function toAuthEmail(rawIdentifier: string): { authEmail: string; normalizedPhone: string | null } {
+  const trimmed = rawIdentifier.trim();
+  if (trimmed.includes("@")) {
+    return { authEmail: trimmed.toLowerCase(), normalizedPhone: null };
+  }
+  let digits = trimmed.replace(/\D/g, "");
+  if (digits.startsWith("0") && digits.length === 10) {
+    digits = `27${digits.slice(1)}`;
+  }
+  if (digits.length < 9 || digits.length > 15) {
+    throw new Error("Enter a valid phone number (e.g. 071 234 5678).");
+  }
+  return {
+    authEmail: `${digits}@loop.phone`,
+    normalizedPhone: `+${digits}`,
+  };
+}
+
 function LoginPage() {
   const navigate = useNavigate();
   const { user } = useLoopAuth();
   const [mode, setMode] = useState<"signin" | "signup">("signup");
   const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
+  const [phoneOrEmail, setPhoneOrEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -50,23 +68,26 @@ function LoginPage() {
       return;
     }
     try {
+      const { authEmail, normalizedPhone } = toAuthEmail(phoneOrEmail);
       if (mode === "signup") {
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: authEmail,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/login`,
-            data: { username: cleanUsername },
+            data: {
+              username: cleanUsername,
+              phone: normalizedPhone,
+            },
           },
         });
         if (signUpError) throw signUpError;
         if (!data.session) {
-          setMessage("Check your email to confirm your account, then come back to sign in.");
+          setMessage("Account created! Switch to Sign in to access your Creator Studio.");
         } else {
           await navigate({ to: "/dashboard" });
         }
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: authEmail, password });
         if (signInError) throw signInError;
         await navigate({ to: "/dashboard" });
       }
@@ -90,7 +111,9 @@ function LoginPage() {
         <div className="mb-6">
           <p className="text-sm font-semibold text-primary">Loop account</p>
           <h2 className="mt-2 text-3xl font-extrabold">{mode === "signup" ? "Make your mark." : "Welcome back."}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">{mode === "signup" ? "Join Loop with your email and a unique @username." : "Sign in to your creator account."}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {mode === "signup" ? "Join Loop with your phone number and a unique @username." : "Sign in with your phone number."}
+          </p>
         </div>
 
         <div className="mb-5 grid grid-cols-2 border-b border-border" role="tablist" aria-label="Account action">
@@ -110,8 +133,16 @@ function LoginPage() {
             </div>
           )}
           <div className="grid gap-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required />
+            <Label htmlFor="phone">Phone number</Label>
+            <Input
+              id="phone"
+              type="tel"
+              placeholder="071 234 5678"
+              value={phoneOrEmail}
+              onChange={(event) => setPhoneOrEmail(event.target.value)}
+              autoComplete="tel"
+              required
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
