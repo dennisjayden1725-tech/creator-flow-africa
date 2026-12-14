@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, BadgeCheck } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Play } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,9 @@ import type { Tables } from "@/integrations/supabase/types";
 import { toPlayableVideo } from "@/lib/feed-data";
 
 export const Route = createFileRoute("/watch/$videoId")({
+  validateSearch: (search: Record<string, unknown>): { t?: number } => ({
+    t: typeof search.t === "number" ? search.t : Number(search.t) || 0,
+  }),
   head: () => ({
     meta: [
       { title: "Watch on Loop" },
@@ -24,23 +27,55 @@ function formatViews(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
+function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 function WatchPage() {
   const { videoId } = useParams({ from: "/watch/$videoId" });
+  const { t = 0 } = Route.useSearch();
   const [row, setRow] = useState<Tables<"videos"> | null>(null);
+  const [moreVideos, setMoreVideos] = useState<Tables<"videos">[]>([]);
   const [loading, setLoading] = useState(true);
+  const playerContainerRef = useRef<HTMLDivElement | null>(null);
+  const soughtRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    soughtRef.current = false;
     setLoading(true);
     void supabase
       .from("videos")
       .select("*")
       .eq("id", videoId)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         if (!active) return;
-        setRow((data as Tables<"videos"> | null) ?? null);
+        const current = (data as Tables<"videos"> | null) ?? null;
+        setRow(current);
         setLoading(false);
+
+        if (current) {
+          // Increment public view_count on every watch (monetized_views_count stays capped 1/24h inside player)
+          const nextViews = (current.view_count ?? 0) + 1;
+          setRow({ ...current, view_count: nextViews });
+          void supabase.from("videos").update({ view_count: nextViews }).eq("id", current.id);
+
+          // Load more videos from this creator
+          const { data: creatorVideos } = await supabase
+            .from("videos")
+            .select("*")
+            .eq("creator_username", current.creator_username)
+            .eq("status", "published")
+            .neq("id", current.id)
+            .order("created_at", { ascending: false })
+            .limit(6);
+          if (active && creatorVideos) {
+            setMoreVideos(creatorVideos as Tables<"videos">[]);
+          }
+        }
       });
     return () => {
       active = false;
@@ -48,6 +83,30 @@ function WatchPage() {
   }, [videoId]);
 
   const video = useMemo(() => (row ? toPlayableVideo(row) : null), [row]);
+
+  // Auto-seek to ?t=30 once main video starts playing after pre-roll ad
+  useEffect(() => {
+    if (!video || !t || t <= 0 || soughtRef.current) return;
+    const container = playerContainerRef.current;
+    if (!container) return;
+
+    const interval = window.setInterval(() => {
+      if (soughtRef.current) {
+        window.clearInterval(interval);
+        return;
+      }
+      const vidEl = container.querySelector("video");
+      if (!vidEl) return;
+      // Wait until main video duration matches (> 35s) so we don't seek inside a short pre-roll ad
+      if (vidEl.readyState >= 1 && vidEl.duration > t + 5 && !vidEl.paused) {
+        vidEl.currentTime = t;
+        soughtRef.current = true;
+        window.clearInterval(interval);
+      }
+    }, 350);
+
+    return () => window.clearInterval(interval);
+  }, [video, t]);
 
   if (loading) {
     return (
@@ -64,7 +123,11 @@ function WatchPage() {
       <main className="mx-auto max-w-2xl px-4 pb-24 pt-12 text-center">
         <h1 className="text-2xl font-extrabold">Video not found</h1>
         <p className="mt-2 text-sm text-muted-foreground">This video may have been removed or is not yet published.</p>
-        <Button asChild className="mt-6"><Link to="/"><ArrowLeft className="size-4" /> Back to the feed</Link></Button>
+        <Button asChild className="mt-6">
+          <Link to="/">
+            <ArrowLeft className="size-4" /> Back to the feed
+          </Link>
+        </Button>
       </main>
     );
   }
@@ -72,11 +135,13 @@ function WatchPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 pb-24 pt-6 sm:px-6">
       <Button asChild variant="ghost" size="sm" className="mb-4">
-        <Link to="/"><ArrowLeft className="size-4" /> Back to feed</Link>
+        <Link to="/">
+          <ArrowLeft className="size-4" /> Back to feed
+        </Link>
       </Button>
 
       <div className="flex items-start justify-center gap-3">
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div ref={playerContainerRef} className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="relative mx-auto aspect-[9/16] max-h-[70vh] w-full max-w-sm">
             <LoopVideoPlayer video={video} fluidAds controls />
           </div>
@@ -102,7 +167,10 @@ function WatchPage() {
         />
       </div>
 
-      <div id="banner-ad-slot" className="mx-auto mt-4 flex min-h-[90px] max-w-sm items-center justify-center rounded-lg border border-dashed border-border bg-muted/50 text-center">
+      <div
+        id="banner-ad-slot"
+        className="mx-auto mt-4 flex min-h-[90px] max-w-sm items-center justify-center rounded-lg border border-dashed border-border bg-muted/50 text-center"
+      >
         <p className="px-4 py-6 text-xs text-muted-foreground">Advertisement space — your companion banner appears here.</p>
       </div>
 
@@ -120,14 +188,40 @@ function WatchPage() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Badge className="gap-1"><BadgeCheck className="size-3" /> Creator</Badge>
+          <Badge className="gap-1">
+            <BadgeCheck className="size-3" /> Creator
+          </Badge>
           <Badge variant="secondary">{row.tier === "monetized" ? "Monetized" : "Standard"}</Badge>
-          <span className="text-xs text-muted-foreground">
-            {Math.floor(video.duration_seconds / 60)}:{(video.duration_seconds % 60).toString().padStart(2, "0")} long
-          </span>
+          <span className="text-xs text-muted-foreground">{formatDuration(video.duration_seconds)} long</span>
+          {t > 0 && <Badge variant="outline">Resumes at 0:{t.toString().padStart(2, "0")}</Badge>}
         </div>
 
         <p className="mt-3 text-sm leading-6 text-foreground/90">{video.title}</p>
+
+        {moreVideos.length > 0 && (
+          <section className="mt-8 border-t border-border pt-6">
+            <h2 className="mb-3 text-sm font-bold">More from @{video.creator_username}</h2>
+            <div className="grid gap-3">
+              {moreVideos.map((item) => (
+                <Link
+                  key={item.id}
+                  to="/watch/$videoId"
+                  params={{ videoId: item.id }}
+                  search={{ t: 0 }}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3 hover:bg-muted/50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{item.title}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {formatViews(item.view_count)} views · {formatDuration(item.duration_seconds)}
+                    </p>
+                  </div>
+                  <Play className="size-4 shrink-0 text-primary" />
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );
