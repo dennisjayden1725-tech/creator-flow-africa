@@ -15,7 +15,6 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   CREATOR_REVENUE_SHARE,
   ESTIMATED_GROSS_ZAR_PER_THOUSAND_IMPRESSIONS,
-  PAYOUT_THRESHOLD_ZAR,
 } from "@/lib/video-rules";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -28,6 +27,8 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   }),
   component: DashboardPage,
 });
+
+const MIN_PAYOUT_ZAR = 18; // $1 USD equivalent
 
 type DashboardData = {
   profile: Tables<"profiles"> | null;
@@ -143,14 +144,14 @@ function DashboardPage() {
     if (!user) return;
     const earnings = estimateEarnings(data?.totalMonetizedViews ?? 0);
     const available = earnings - (data?.pendingPayouts ?? 0);
-    if (available < PAYOUT_THRESHOLD_ZAR) {
-      toast.error("You need at least R350 in available earnings to request a payout.");
+    if (available < MIN_PAYOUT_ZAR) {
+      toast.error("You need at least $1 (R 18,00) in available earnings to request a payout.");
       return;
     }
     setRequestingPayout(true);
     const { error } = await supabase
       .from("payout_requests")
-      .insert({ creator_id: user.id, amount_zar: Math.floor(available) });
+      .insert({ creator_id: user.id, amount_zar: Number(available.toFixed(2)) });
     setRequestingPayout(false);
     if (error) {
       toast.error(error.message || "Payout request could not be submitted.");
@@ -181,7 +182,7 @@ function DashboardPage() {
 
   const earnings = estimateEarnings(data.totalMonetizedViews);
   const available = Math.max(0, earnings - data.pendingPayouts);
-  const canPayout = available >= PAYOUT_THRESHOLD_ZAR;
+  const canPayout = available >= MIN_PAYOUT_ZAR;
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-8 sm:px-6">
@@ -214,7 +215,7 @@ function DashboardPage() {
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-extrabold">{formatZar(earnings)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">70% creator share · R25 CPM</p>
+            <p className="mt-1 text-xs text-muted-foreground">70% creator revenue share</p>
           </CardContent>
         </Card>
         <Card>
@@ -225,136 +226,120 @@ function DashboardPage() {
           <CardContent>
             <p className="text-3xl font-extrabold">{formatZar(available)}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {data.pendingPayouts > 0 ? `${formatZar(data.pendingPayouts)} pending` : "No pending requests"}
+              {data.pendingPayouts > 0 ? `${formatZar(data.pendingPayouts)} requested` : "Cash out from $1 (R 18,00)"}
             </p>
           </CardContent>
         </Card>
       </section>
 
-      <section className="mb-8">
+      <div className="mb-8 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>South African Bank EFT details</CardTitle>
             <CardDescription>Loop Media pays out via EFT to your South African bank account.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="bank_holder">Account holder name</Label>
-              <Input id="bank_holder" value={bankForm.bank_holder} onChange={(e) => setBankForm((f) => ({ ...f, bank_holder: e.target.value }))} placeholder="Jane Doe" />
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="bank-holder">Account holder name</Label>
+              <Input
+                id="bank-holder"
+                placeholder="Jane Doe"
+                value={bankForm.bank_holder}
+                onChange={(e) => setBankForm((f) => ({ ...f, bank_holder: e.target.value }))}
+              />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="bank_name">Bank name</Label>
-              <Input id="bank_name" value={bankForm.bank_name} onChange={(e) => setBankForm((f) => ({ ...f, bank_name: e.target.value }))} placeholder="FNB / Capitec / Standard Bank" />
+            <div className="space-y-1.5">
+              <Label htmlFor="bank-name">Bank name</Label>
+              <Input
+                id="bank-name"
+                placeholder="FNB / Capitec / Standard Bank"
+                value={bankForm.bank_name}
+                onChange={(e) => setBankForm((f) => ({ ...f, bank_name: e.target.value }))}
+              />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="account_number">Account number</Label>
-              <Input id="account_number" value={bankForm.account_number} onChange={(e) => setBankForm((f) => ({ ...f, account_number: e.target.value }))} placeholder="1234567890" inputMode="numeric" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="account-number">Account number</Label>
+                <Input
+                  id="account-number"
+                  placeholder="1234567890"
+                  value={bankForm.account_number}
+                  onChange={(e) => setBankForm((f) => ({ ...f, account_number: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="branch-code">Branch code</Label>
+                <Input
+                  id="branch-code"
+                  placeholder="250655"
+                  value={bankForm.branch_code}
+                  onChange={(e) => setBankForm((f) => ({ ...f, branch_code: e.target.value }))}
+                />
+              </div>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="branch_code">Branch code</Label>
-              <Input id="branch_code" value={bankForm.branch_code} onChange={(e) => setBankForm((f) => ({ ...f, branch_code: e.target.value }))} placeholder="250655" inputMode="numeric" />
-            </div>
-            <div className="sm:col-span-2">
-              <Button onClick={saveBankDetails} disabled={savingBank}>
-                {savingBank ? "Saving…" : "Save bank details"}
-              </Button>
-            </div>
+            <Button onClick={saveBankDetails} disabled={savingBank}>
+              {savingBank ? "Saving..." : "Save bank details"}
+            </Button>
           </CardContent>
         </Card>
-      </section>
 
-      <section className="mb-8">
         <Card>
           <CardHeader>
             <CardTitle>Payout</CardTitle>
-            <CardDescription>
-              Request a payout once your available balance reaches {formatZar(PAYOUT_THRESHOLD_ZAR)}.
-            </CardDescription>
+            <CardDescription>Request a payout as soon as your available balance reaches $1 (R 18,00).</CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap items-center gap-4">
-              <div>
-                <p className="text-sm text-muted-foreground">Available balance</p>
-                <p className="text-2xl font-extrabold">{formatZar(available)}</p>
-              </div>
-              <Button onClick={requestPayout} disabled={!canPayout || requestingPayout}>
-                {requestingPayout ? "Submitting…" : `Request payout (min ${formatZar(PAYOUT_THRESHOLD_ZAR)})`}
-              </Button>
-              {!canPayout && (
-                <p className="text-sm text-muted-foreground">
-                  Earn at least {formatZar(PAYOUT_THRESHOLD_ZAR)} more to unlock payouts.
-                </p>
-              )}
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border bg-muted/40 p-4">
+              <p className="text-xs text-muted-foreground">Available balance</p>
+              <p className="mt-1 text-2xl font-extrabold">{formatZar(available)}</p>
             </div>
-            {data.payoutRequests.length > 0 && (
-              <div className="mt-6 space-y-2">
-                <p className="text-sm font-semibold">Payout history</p>
-                {data.payoutRequests.map((req) => (
-                  <div key={req.id} className="flex items-center justify-between border-b border-border pb-2 text-sm">
-                    <span>{formatZar(Number(req.amount_zar))}</span>
-                    <Badge variant={req.status === "paid" ? "default" : req.status === "rejected" ? "destructive" : "secondary"}>
-                      {req.status}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(req.created_at).toLocaleDateString("en-ZA")}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            <Button className="w-full" disabled={!canPayout || requestingPayout} onClick={requestPayout}>
+              {requestingPayout ? "Submitting..." : "Request payout (min $1 / R 18,00)"}
+            </Button>
+            {!canPayout && (
+              <p className="text-xs text-muted-foreground">
+                Earn at least {formatZar(Math.max(0, MIN_PAYOUT_ZAR - available))} more to unlock payouts.
+              </p>
             )}
           </CardContent>
         </Card>
-      </section>
+      </div>
 
-      <section>
-        <h2 className="mb-4 text-xl font-bold">Your videos</h2>
+      <section className="mb-8">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-xl font-bold">Your videos</h2>
+          <span className="text-sm text-muted-foreground">{data.videos.length} uploaded</span>
+        </div>
         {data.videos.length === 0 ? (
           <Card>
-            <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-              <Film className="size-10 text-muted-foreground" />
+            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+              <Film className="mb-3 size-8 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">You have not uploaded any videos yet.</p>
-              <Button asChild><Link to="/upload"><Plus className="size-4" /> Upload your first video</Link></Button>
+              <Button asChild className="mt-4">
+                <Link to="/upload">Upload your first video</Link>
+              </Button>
             </CardContent>
           </Card>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {data.videos.map((video) => (
-              <Card key={video.id}>
-                <CardHeader className="pb-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <CardTitle className="text-base">{video.title}</CardTitle>
-                    <Badge variant={video.status === "published" ? "default" : "secondary"}>
-                      {video.status}
+            {data.videos.map((v) => (
+              <Card key={v.id} className="overflow-hidden">
+                <CardContent className="p-4">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <Badge variant={v.tier === "monetized" ? "default" : "secondary"} className="gap-1">
+                      {v.tier === "monetized" && <BadgeCheck className="size-3" />}
+                      {v.tier === "monetized" ? "Monetized" : "Standard"}
                     </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {Math.floor(v.duration_seconds / 60)}:{(v.duration_seconds % 60).toString().padStart(2, "0")}
+                    </span>
                   </div>
-                  <CardDescription className="flex items-center gap-1 text-xs">
-                    <BadgeCheck className="size-3" /> {video.tier === "monetized" ? "Monetized" : "Standard"}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Views</p>
-                      <p className="font-semibold">{video.view_count.toLocaleString()}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Monetized</p>
-                      <p className="font-semibold">{video.monetized_views_count.toLocaleString()}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Duration</p>
-                      <p className="font-semibold">{Math.floor(video.duration_seconds / 60)}:{(video.duration_seconds % 60).toString().padStart(2, "0")}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Earnings</p>
-                      <p className="font-semibold">{formatZar(estimateEarnings(video.monetized_views_count))}</p>
-                    </div>
-                  </div>
-                  {video.status === "published" && (
-                    <Button asChild variant="outline" size="sm" className="mt-3 w-full">
-                      <Link to="/watch/$videoId" params={{ videoId: video.id }}>Watch</Link>
-                    </Button>
-                  )}
+                  <Link to="/watch/$videoId" params={{ videoId: v.id }} className="font-semibold hover:underline">
+                    {v.title}
+                  </Link>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {v.view_count.toLocaleString()} views · {v.monetized_views_count.toLocaleString()} monetized
+                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -362,11 +347,10 @@ function DashboardPage() {
         )}
       </section>
 
-      <Alert className="mt-8">
+      <Alert>
         <AlertTitle>Earnings are estimates</AlertTitle>
         <AlertDescription>
-          Earnings shown are estimates based on a flat R25 CPM and 70% creator revenue share, paid in South African Rand (ZAR).
-          Final amounts depend on verified ad impressions. Payouts are processed by Loop Media within 3 business days.
+          Earnings shown are estimates based on a 70% creator revenue share of verified ad revenue generated by your monetized views, paid in South African Rand (ZAR). Final amounts depend on verified ad impressions. Payouts are processed by Loop Media within 3 business days once your balance reaches $1 (R 18,00).
         </AlertDescription>
       </Alert>
     </main>
