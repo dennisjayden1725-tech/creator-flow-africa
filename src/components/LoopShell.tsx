@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CirclePlay, Clapperboard, Compass, LogOut, Upload, UserRound, Wallet } from "lucide-react";
+import { Clapperboard, Compass, LogOut, Upload, UserRound, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useLoopAuth } from "@/lib/auth-context";
@@ -26,9 +26,11 @@ export function LoopShell({ children }: LoopShellProps) {
     <div className="min-h-screen bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-background px-5 py-6 lg:flex">
         <Link to="/" className="group flex items-center gap-3 rounded-md px-2 py-1">
-          <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <CirclePlay className="size-6" strokeWidth={2.5} />
-          </span>
+          <img
+            src="/loop-logo.svg"
+            alt="Loop logo"
+            className="size-10 shrink-0 rounded-xl object-cover"
+          />
           <span>
             <span className="block text-2xl font-extrabold leading-none">Loop</span>
             <span className="mt-1 block text-xs text-muted-foreground">Create. Upload. Get paid.</span>
@@ -81,7 +83,11 @@ export function LoopShell({ children }: LoopShellProps) {
       <div className="min-h-screen lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-7">
           <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <CirclePlay className="size-7 text-primary" strokeWidth={2.5} />
+            <img
+              src="/loop-logo.svg"
+              alt="Loop logo"
+              className="size-8 shrink-0 rounded-lg object-cover"
+            />
             <span className="text-xl font-extrabold">Loop</span>
           </Link>
           <div className="hidden items-center gap-2 text-sm text-muted-foreground sm:flex">
