@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
 import { useLoopAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { isMonetizedView, viewThresholdSeconds, VIEW_COOLDOWN_MS } from "@/lib/video-rules";
+import { viewThresholdSeconds, VIEW_COOLDOWN_MS } from "@/lib/video-rules";
 
 export type LoopPlayableVideo = {
   id: string;
@@ -39,6 +40,7 @@ export function LoopVideoPlayer({
   const [cooldown, setCooldown] = useState(false);
   const [inView, setInView] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [adPlayback, setAdPlayback] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [viewRecorded, setViewRecorded] = useState(false);
@@ -69,13 +71,18 @@ export function LoopVideoPlayer({
       ([entry]) => {
         const visible = Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.5);
         setInView(visible);
-        if (!visible) media.pause();
+        if (visible) {
+          media.muted = muted;
+          void media.play().catch(() => {});
+        } else {
+          media.pause();
+        }
       },
       { threshold: [0, 0.5, 1] },
     );
     observer.observe(media);
     return () => observer.disconnect();
-  }, [video.playback_url]);
+  }, [muted, video.playback_url]);
 
   const startSession = useCallback(async () => {
     if (startedRef.current || !deviceKey || isSelf || cooldown) return;
@@ -161,8 +168,9 @@ export function LoopVideoPlayer({
         layoutControls: {
           primaryColor: "var(--primary)",
           ...(video.poster ? { posterImage: video.poster, posterImageSize: "cover" as const } : {}),
-          preload: "none",
-          autoPlay: false,
+          preload: "metadata",
+          autoPlay: true,
+          mute: true,
           fillToContainer: true,
           playButtonShowing: true,
           allowDownload: false,
@@ -198,7 +206,7 @@ export function LoopVideoPlayer({
       cancelled = true;
       player?.destroy();
     };
-  }, [shouldLoadFluid, startSession, video.poster, video.title]);
+  }, [onEnded, shouldLoadFluid, startSession, video.poster, video.title]);
 
   function handleNativePlay() {
     setPlaying(true);
@@ -210,46 +218,59 @@ export function LoopVideoPlayer({
     setPlaying(false);
   }
 
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    if (mediaRef.current) {
+      mediaRef.current.muted = next;
+      if (!next && mediaRef.current.paused) {
+        void mediaRef.current.play().catch(() => {});
+      }
+    }
+  }
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-muted">
       {video.playback_url ? (
-        <video
-          ref={mediaRef}
-          id={shouldLoadFluid ? `loop-fluid-${video.id}` : undefined}
-          className="h-full w-full object-cover"
-          src={video.playback_url}
-          {...(video.poster ? { poster: video.poster } : {})}
-          preload="none"
-          playsInline
-          controls={controls}
-          onPlay={shouldLoadFluid ? undefined : handleNativePlay}
-          onPause={shouldLoadFluid ? undefined : handleNativePause}
-          onEnded={() => {
-            setPlaying(false);
-            onEnded?.();
-          }}
-          aria-label={`${video.title} by @${video.creator_username}`}
-        />
+        <>
+          <video
+            ref={mediaRef}
+            id={shouldLoadFluid ? `loop-fluid-${video.id}` : undefined}
+            className="h-full w-full object-cover"
+            src={video.playback_url}
+            {...(video.poster ? { poster: video.poster } : {})}
+            preload="metadata"
+            autoPlay
+            muted={muted}
+            playsInline
+            controls={controls}
+            onPlay={shouldLoadFluid ? undefined : handleNativePlay}
+            onPause={shouldLoadFluid ? undefined : handleNativePause}
+            onEnded={() => {
+              setPlaying(false);
+              onEnded?.();
+            }}
+            aria-label={`${video.title} by @${video.creator_username}`}
+          />
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? "Unmute video" : "Mute video"}
+            className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm hover:bg-black/90"
+          >
+            {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+            <span>{muted ? "Tap for sound" : "Sound on"}</span>
+          </button>
+          {message && (
+            <span className="sr-only" role="status">
+              {message}
+            </span>
+          )}
+        </>
       ) : (
         <div className="grid h-full w-full place-items-center bg-muted text-center text-sm text-muted-foreground">
           This video has no playable source yet.
         </div>
-      )}
-      {isSelf && (
-        <span className="absolute left-3 top-3 z-10 rounded-md border border-border bg-background/90 px-2 py-1 text-xs text-foreground">
-          Your upload · no views or ads credited
-        </span>
-      )}
-      {!isSelf && message && (
-        <span className="absolute left-3 top-3 z-10 max-w-[85%] rounded-md border border-border bg-background/90 px-2 py-1 text-xs text-foreground">
-          {message}
-        </span>
-      )}
-      {fluidAds && video.duration_seconds >= 90 && !isSelf && !getAdsterraVastTag() && (
-        <span className="sr-only">Pre-roll slot reserved; an Adsterra VAST tag is not configured.</span>
-      )}
-      {viewRecorded && isMonetizedView(video.duration_seconds, activePlaybackRef.current) && (
-        <span className="sr-only">Monetized view recorded</span>
       )}
     </div>
   );
