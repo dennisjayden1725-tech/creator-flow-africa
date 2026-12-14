@@ -9,6 +9,34 @@ type LoopShellProps = {
   children: React.ReactNode;
 };
 
+function LoopLogoMark({ className = "size-10" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 512 512" className={className} aria-label="Loop logo">
+      <defs>
+        <linearGradient id="loopGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#2563EB" />
+          <stop offset="55%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+        <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#F97316" />
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill="#090D16" />
+      <path
+        d="M168 184c-48 0-84 32-84 72s36 72 84 72c38 0 66-24 88-54 22 30 50 54 88 54 48 0 84-32 84-72s-36-72-84-72c-38 0-66 24-88 54-22-30-50-54-88-54z"
+        fill="none"
+        stroke="url(#loopGrad)"
+        strokeWidth="34"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polygon points="236,216 236,296 304,256" fill="url(#playGrad)" />
+    </svg>
+  );
+}
+
 export function LoopShell({ children }: LoopShellProps) {
   const { user } = useLoopAuth();
 
@@ -26,11 +54,7 @@ export function LoopShell({ children }: LoopShellProps) {
     <div className="min-h-screen bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-background px-5 py-6 lg:flex">
         <Link to="/" className="group flex items-center gap-3 rounded-md px-2 py-1">
-          <img
-            src="/loop-logo.svg"
-            alt="Loop logo"
-            className="size-10 shrink-0 rounded-xl object-cover"
-          />
+          <LoopLogoMark className="size-10 shrink-0 rounded-xl" />
           <span>
             <span className="block text-2xl font-extrabold leading-none">Loop</span>
             <span className="mt-1 block text-xs text-muted-foreground">Create. Upload. Get paid.</span>
@@ -83,11 +107,7 @@ export function LoopShell({ children }: LoopShellProps) {
       <div className="min-h-screen lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-7">
           <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <img
-              src="/loop-logo.svg"
-              alt="Loop logo"
-              className="size-8 shrink-0 rounded-lg object-cover"
-            />
+            <LoopLogoMark className="size-8 shrink-0 rounded-lg" />
             <span className="text-xl font-extrabold">Loop</span>
           </Link>
           <div className="hidden items-center gap-2 text-sm text-muted-foreground sm:flex">
