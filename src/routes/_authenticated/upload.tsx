@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertCircle, CheckCircle2, Loader2, Upload, Wallet } from "lucide-react";
+import { AlertCircle, BadgeCheck, CheckCircle2, Info, Loader2, Upload, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -67,7 +67,6 @@ async function compressVideoIfNeeded(
     video.onerror = () => reject(new Error("Could not read video stream for HD optimization."));
   });
 
-  // Preserve crisp 720p HD (or native dimensions if smaller)
   const srcW = video.videoWidth || 1280;
   const srcH = video.videoHeight || 720;
   const maxLongEdge = 1280;
@@ -84,7 +83,6 @@ async function compressVideoIfNeeded(
     throw new Error("Your browser does not support automatic HD compression. Please upload an MP4 under 25 MB.");
   }
 
-  // Target 21.5 MB so output stays safely under the 25 MB limit with max visual clarity
   const targetTotalBits = 21.5 * 1024 * 1024 * 8;
   const audioBitsPerSecond = 128_000;
   const rawVideoBps = Math.floor(targetTotalBits / Math.max(1, durationSeconds)) - audioBitsPerSecond;
@@ -281,9 +279,7 @@ function UploadPage() {
       }
       setDurationSeconds(dur);
       setFile(selected);
-      if (dur < MIN_VIDEO_DURATION_SECONDS) {
-        setError(`Video is ${durationToText(dur)}. It must be at least 1 minute 30 seconds (90 seconds).`);
-      } else if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
+      if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
         setError(`You have already uploaded ${MAX_UPLOADS_PER_24_HOURS} videos in the last 24 hours.`);
       }
     };
@@ -299,10 +295,6 @@ function UploadPage() {
     if (!user) return;
     if (!file || !title.trim()) {
       setError("Add a title and pick a video file first.");
-      return;
-    }
-    if (durationSeconds < MIN_VIDEO_DURATION_SECONDS) {
-      setError(`Video must be at least 90 seconds long. Yours is ${durationToText(durationSeconds)}.`);
       return;
     }
     if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
@@ -334,7 +326,7 @@ function UploadPage() {
       if (failure === "file-too-large") {
         setError(`Compressed video is still ${formatBytes(uploadFile.size)} (max 25 MB). Try a shorter clip.`);
       } else if (failure === "duration-too-short") {
-        setError("This video is under the 90-second minimum.");
+        setError("Could not read a valid duration for this video.");
       } else {
         setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
       }
@@ -412,6 +404,8 @@ function UploadPage() {
 
   const isBusy = stage === "compressing" || stage === "preparing" || stage === "uploading" || stage === "finalizing";
   const willAutoCompress = Boolean(file && file.size > MAX_VIDEO_BYTES);
+  const isShortVideo = Boolean(file && durationSeconds > 0 && durationSeconds < MIN_VIDEO_DURATION_SECONDS);
+  const isMonetizedEligible = Boolean(file && durationSeconds >= MIN_VIDEO_DURATION_SECONDS);
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -419,7 +413,7 @@ function UploadPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Upload a video</h1>
           <p className="text-sm text-muted-foreground">
-            MP4 up to 25 MB (larger files auto-compress in HD). Videos must be at least 90 seconds to be monetized.
+            Upload any video length. Videos 90 seconds (1:30) or longer earn monetized ad views.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -440,12 +434,25 @@ function UploadPage() {
         </Alert>
       )}
 
+      {isShortVideo && !error && stage !== "done" && (
+        <Alert className="mb-6">
+          <Info className="h-4 w-4" />
+          <AlertTitle>Standard video (not monetized)</AlertTitle>
+          <AlertDescription>
+            This clip is <strong>{durationToText(durationSeconds)}</strong> long. You can still publish it to grow your
+            audience, but only videos at least <strong>1 minute 30 seconds (90s)</strong> earn monetized ad revenue.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {stage === "done" && publishedVideoId ? (
         <div className="rounded-xl border border-border bg-card p-6 text-center space-y-4">
           <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-500" />
           <h2 className="text-xl font-semibold">Your video is live on Loop!</h2>
           <p className="text-sm text-muted-foreground">
-            Share your video link or upload another video to start earning from monetized views.
+            {isMonetizedEligible
+              ? "Your 90s+ video is eligible for monetized views. Share your link to start earning!"
+              : "Published as a Standard clip. Upload videos 90 seconds or longer to earn monetized ad views."}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button asChild>
@@ -482,10 +489,19 @@ function UploadPage() {
               disabled={isBusy}
             />
             {file && (
-              <p className="text-xs text-muted-foreground">
-                {file.name} · {formatBytes(file.size)} · {durationToText(durationSeconds)} long
-                {willAutoCompress && " · Will auto-compress in HD before upload"}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
+                <span>
+                  {file.name} · {formatBytes(file.size)} · {durationToText(durationSeconds)} long
+                </span>
+                {isMonetizedEligible ? (
+                  <Badge className="gap-1">
+                    <BadgeCheck className="size-3" /> Monetized eligible
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">Standard (non-monetized)</Badge>
+                )}
+                {willAutoCompress && <span>· Will auto-compress in HD before upload</span>}
+              </div>
             )}
           </div>
 
@@ -521,7 +537,7 @@ function UploadPage() {
             <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               By uploading, you confirm you own the rights to this video and it follows Loop&apos;s creator guidelines.
-              Only videos at least 90 seconds long qualify for monetized views.
+              Videos under 90 seconds publish as Standard clips; videos 90 seconds or longer earn monetized ad views.
             </span>
           </p>
         </form>
