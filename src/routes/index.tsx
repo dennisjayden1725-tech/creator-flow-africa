@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, BadgeCheck, Play, Sparkles, Video } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, ChevronDown, Loader2, Play, Sparkles, Video } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ export const Route = createFileRoute("/")({
   component: FeedPage,
 });
 
+const PAGE_SIZE = 20;
+
 function formatViews(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
@@ -46,9 +48,13 @@ function computeTrendingScore(row: Tables<"videos">): number {
 function FeedPreviewCard({
   row,
   video,
+  onScrollNext,
+  hasNext,
 }: {
   row: Tables<"videos">;
   video: ReturnType<typeof toPlayableVideo>;
+  onScrollNext?: () => void;
+  hasNext: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [previewEnded, setPreviewEnded] = useState(false);
@@ -72,15 +78,15 @@ function FeedPreviewCard({
   }, [hasFullVideo]);
 
   return (
-    <article className="feed-slide grid min-h-[calc(100svh-14rem)] grid-cols-[minmax(0,1fr)_3.5rem] gap-2 py-2 sm:min-h-[calc(100svh-15rem)] sm:gap-3">
+    <article className="grid h-[calc(100svh-10.5rem)] min-h-[30rem] shrink-0 snap-start snap-always grid-cols-[minmax(0,1fr)_3.5rem] gap-2 py-1 sm:h-[calc(100svh-11rem)] sm:gap-3">
       <div
         ref={containerRef}
-        className="relative mx-auto h-full min-h-[27rem] w-full max-w-[25rem] overflow-hidden rounded-md border border-border bg-card"
+        className="relative mx-auto h-full w-full max-w-[26rem] overflow-hidden rounded-xl border border-border bg-black shadow-lg"
       >
         <LoopVideoPlayer video={video} controls={!previewEnded} />
 
         {previewEnded && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 px-6 text-center backdrop-blur-sm">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/85 px-6 text-center backdrop-blur-sm">
             <Badge className="mb-3">30s Preview Finished</Badge>
             <h3 className="text-lg font-extrabold text-white">Want to see what happens next?</h3>
             <p className="mt-1 text-xs text-white/80">
@@ -108,34 +114,50 @@ function FeedPreviewCard({
           </div>
         )}
 
-        <div className="feed-copy-overlay absolute inset-x-0 bottom-0 z-10 px-4 pb-4 pt-16">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Badge className="gap-1">
-              <BadgeCheck className="size-3" /> Founding Creator
-            </Badge>
-            <span className="rounded-md border border-border bg-background/85 px-2 py-1 text-xs">
-              {video.duration_seconds >= 90 ? "Monetized" : "Short & sweet"}
-            </span>
-          </div>
-          <Link
-            to="/watch/$videoId"
-            params={{ videoId: video.id }}
-            search={{ t: 0 }}
-            className="font-bold hover:underline"
-          >
-            @{video.creator_username}
-          </Link>
-          <p className="mt-1 max-w-sm text-sm leading-5 text-foreground/90">{video.title}</p>
-          <p className="mt-2 text-xs text-muted-foreground">{formatViews(row.view_count)} views</p>
-          <Button asChild size="sm" variant="secondary" className="mt-3 gap-1.5">
-            <Link to="/watch/$videoId" params={{ videoId: video.id }} search={{ t: hasFullVideo ? 30 : 0 }}>
-              <Play className="size-3.5" /> {hasFullVideo ? `Watch full video (${formatDuration(video.duration_seconds)})` : "Open video"}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pb-5 pt-20 text-white">
+          <div className="pointer-events-auto">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Badge className="gap-1">
+                <BadgeCheck className="size-3" /> Founding Creator
+              </Badge>
+              <span className="rounded-md border border-white/20 bg-black/60 px-2 py-0.5 text-xs text-white/90">
+                {video.duration_seconds >= 90 ? "Monetized" : "Standard"}
+              </span>
+            </div>
+            <Link
+              to="/watch/$videoId"
+              params={{ videoId: video.id }}
+              search={{ t: 0 }}
+              className="text-base font-bold text-white hover:underline"
+            >
+              @{video.creator_username}
             </Link>
-          </Button>
+            <p className="mt-1 max-w-sm text-sm leading-5 text-white/90">{video.title}</p>
+            <p className="mt-1.5 text-xs text-white/70">{formatViews(row.view_count)} views</p>
+            <div className="mt-3 flex items-center gap-2">
+              <Button asChild size="sm" variant="secondary" className="gap-1.5">
+                <Link to="/watch/$videoId" params={{ videoId: video.id }} search={{ t: hasFullVideo ? 30 : 0 }}>
+                  <Play className="size-3.5" />{" "}
+                  {hasFullVideo ? `Watch full video (${formatDuration(video.duration_seconds)})` : "Open video"}
+                </Link>
+              </Button>
+              {hasNext && onScrollNext && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={onScrollNext}
+                  className="gap-1 text-white/80 hover:bg-white/15 hover:text-white"
+                >
+                  Next <ChevronDown className="size-4" />
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="flex flex-col items-center justify-end gap-3 pb-5">
+      <div className="flex flex-col items-center justify-end gap-3 pb-6">
         <VideoActionRail
           videoId={video.id}
           playbackUrl={video.playback_url}
@@ -150,6 +172,10 @@ function FeedPreviewCard({
 function FeedPage() {
   const [rows, setRows] = useState<Tables<"videos">[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const sortedRows = useMemo(() => {
     if (!rows) return [];
@@ -165,7 +191,7 @@ function FeedPage() {
       .select("*")
       .eq("status", "published")
       .order("created_at", { ascending: false })
-      .limit(50)
+      .range(0, PAGE_SIZE - 1)
       .then(({ data, error }) => {
         if (!active) return;
         if (error) {
@@ -173,49 +199,91 @@ function FeedPage() {
           setRows([]);
           return;
         }
-        setRows(data ?? []);
+        const fetched = data ?? [];
+        setRows(fetched);
+        setHasMore(fetched.length === PAGE_SIZE);
       });
     return () => {
       active = false;
     };
   }, []);
 
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || !rows) return;
+    setLoadingMore(true);
+    const from = rows.length;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from("videos")
+      .select("*")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    setLoadingMore(false);
+    if (error || !data) return;
+    if (data.length < PAGE_SIZE) setHasMore(false);
+    if (data.length > 0) {
+      setRows((prev) => {
+        const existing = new Set((prev ?? []).map((item) => item.id));
+        const next = data.filter((item) => !existing.has(item.id));
+        return [...(prev ?? []), ...next];
+      });
+    }
+  }, [hasMore, loadingMore, rows]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const root = feedContainerRef.current;
+    if (!sentinel || !root || !hasMore) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          void loadMore();
+        }
+      },
+      { root, threshold: 0.1 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore, sortedRows.length]);
+
+  const scrollToSlide = useCallback((targetIndex: number) => {
+    const container = feedContainerRef.current;
+    if (!container) return;
+    const slides = container.querySelectorAll("article");
+    const target = slides[targetIndex];
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
   const loading = rows === null;
   const empty = !loading && !loadError && videos.length === 0;
 
   return (
-    <main className="mx-auto max-w-7xl px-3 pb-24 pt-5 sm:px-7 lg:px-9 lg:pt-8">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-semibold text-primary">
+    <main className="mx-auto max-w-7xl px-3 pb-20 pt-3 sm:px-7 lg:px-9 lg:pb-6 lg:pt-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4">
+          <p className="flex items-center gap-1.5 text-sm font-bold text-primary">
             <Sparkles className="size-4" />
-            The creator feed
+            For you
           </p>
-          <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">Create. Upload. Get paid.</h1>
+          <span className="text-xs text-muted-foreground">
+            {videos.length > 0 ? `${videos.length} video${videos.length === 1 ? "" : "s"} in feed` : "Swipe up to explore"}
+          </span>
         </div>
-        <Button asChild variant="outline" className="hidden sm:inline-flex">
+        <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
           <Link to="/upload">
-            Post your first video <ArrowUpRight />
+            Post a video <ArrowUpRight className="size-4" />
           </Link>
         </Button>
       </div>
 
       <div className="grid gap-9 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label="Creator videos">
-          {!empty && (
-            <div className="mb-3 flex items-center gap-3 border-b border-border pb-3">
-              <span className="border-b-2 border-primary pb-3 text-sm font-bold">For you</span>
-              <span className="pb-3 text-sm text-muted-foreground">Trending</span>
-              <span className="ml-auto text-xs text-muted-foreground">South Africa & beyond</span>
-            </div>
-          )}
-
           {loading && (
-            <div className="grid gap-4 py-8">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="mx-auto aspect-[9/16] w-full max-w-[25rem] animate-pulse rounded-md bg-muted" />
-              ))}
-            </div>
+            <div className="mx-auto aspect-[9/16] h-[calc(100svh-11rem)] max-h-[42rem] w-full max-w-[26rem] animate-pulse rounded-xl bg-muted" />
           )}
 
           {loadError && (
@@ -240,12 +308,41 @@ function FeedPage() {
           )}
 
           {sortedRows.length > 0 && (
-            <div className="feed-scroll max-h-[calc(100svh-13rem)] overflow-y-auto pr-1 sm:max-h-[calc(100svh-14rem)]">
+            <div
+              ref={feedContainerRef}
+              className="flex h-[calc(100svh-10.5rem)] min-h-[30rem] snap-y snap-mandatory flex-col overflow-y-auto scroll-smooth pr-1 sm:h-[calc(100svh-11rem)]"
+            >
               {videos.map((video, index) => {
                 const row = sortedRows[index];
                 if (!row) return null;
-                return <FeedPreviewCard key={video.id} row={row} video={video} />;
+                return (
+                  <FeedPreviewCard
+                    key={video.id}
+                    row={row}
+                    video={video}
+                    hasNext={index < videos.length - 1}
+                    onScrollNext={() => scrollToSlide(index + 1)}
+                  />
+                );
               })}
+
+              <div ref={sentinelRef} className="flex shrink-0 flex-col items-center justify-center py-6 text-center">
+                {loadingMore ? (
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" /> Loading more videos...
+                  </span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => scrollToSlide(0)}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    You&apos;re caught up · Back to top ↑
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -253,9 +350,9 @@ function FeedPage() {
         <aside className="hidden xl:block">
           <section className="border-b border-border pb-6">
             <p className="text-xs font-bold uppercase text-muted-foreground">On Loop this week</p>
-            <p className="mt-3 text-4xl font-extrabold">Mzansi</p>
+            <p className="mt-3 text-4xl font-extrabold">Trending</p>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Dance, food, street culture and fresh ideas from creators close to home.
+              Fresh stories, skits, and creator clips ranked by real audience engagement.
             </p>
           </section>
           <section className="py-6">
@@ -264,20 +361,19 @@ function FeedPage() {
               <p className="text-sm text-muted-foreground">No creators yet. Upload the first video to appear here.</p>
             ) : (
               <ul className="grid gap-4">
-                {videos.slice(0, 5).map((video) => (
+                {videos.slice(0, 6).map((video, idx) => (
                   <li key={video.id} className="flex items-center gap-3">
                     <span className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-secondary font-bold text-secondary-foreground">
                       {video.creator_username.slice(0, 1).toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <Link
-                        to="/watch/$videoId"
-                        params={{ videoId: video.id }}
-                        search={{ t: 0 }}
-                        className="block truncate text-sm font-semibold hover:underline"
+                      <button
+                        type="button"
+                        onClick={() => scrollToSlide(idx)}
+                        className="block truncate text-left text-sm font-semibold hover:underline"
                       >
                         @{video.creator_username}
-                      </Link>
+                      </button>
                       <p className="truncate text-xs text-muted-foreground">{video.title}</p>
                     </div>
                   </li>
