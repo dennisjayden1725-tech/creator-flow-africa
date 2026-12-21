@@ -22,17 +22,17 @@ export const Route = createFileRoute("/_authenticated/upload")({
   head: () => ({
     meta: [
       { title: "Upload a video — Loop" },
-      { name: "description", content: "Upload your video to Loop. MP4 up to 25 MB, at least 90 seconds long." },
+      { name: "description", content: "Upload your video to Loop. Videos over 25 MB are automatically optimized in HD." },
     ],
   }),
   component: UploadPage,
 });
 
 const SUPABASE_BASE_URL = ["https://", "riotttwndyffzauktijk", ".supabase.co"].join("");
-const ACCEPTED_TYPES = ["video/mp4"];
-const ACCEPTED_EXTENSIONS = [".mp4"];
+const ACCEPTED_TYPES = ["video/mp4", "video/quicktime"];
+const ACCEPTED_EXTENSIONS = [".mp4", ".mov"];
 
-type UploadStage = "idle" | "preparing" | "uploading" | "finalizing" | "done";
+type UploadStage = "idle" | "compressing" | "preparing" | "uploading" | "finalizing" | "done";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -44,6 +44,127 @@ function durationToText(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+async function compressVideoIfNeeded(
+  file: File,
+  durationSeconds: number,
+  onProgress: (pct: number) => void,
+): Promise<File> {
+  if (file.size <= MAX_VIDEO_BYTES) {
+    return file;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.src = objectUrl;
+  video.playsInline = true;
+  video.muted = false;
+  video.crossOrigin = "anonymous";
+
+  await new Promise<void>((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error("Could not read video stream for HD optimization."));
+  });
+
+  // Preserve crisp 720p HD (or native dimensions if smaller)
+  const srcW = video.videoWidth || 1280;
+  const srcH = video.videoHeight || 720;
+  const maxLongEdge = 1280;
+  const scale = Math.min(1, maxLongEdge / Math.max(srcW, srcH));
+  const width = Math.max(2, Math.round((srcW * scale) / 2) * 2);
+  const height = Math.max(2, Math.round((srcH * scale) / 2) * 2);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    URL.revokeObjectURL(objectUrl);
+    throw new Error("Your browser does not support automatic HD compression. Please upload an MP4 under 25 MB.");
+  }
+
+  // Target 21.5 MB so output stays safely under the 25 MB limit with max visual clarity
+  const targetTotalBits = 21.5 * 1024 * 1024 * 8;
+  const audioBitsPerSecond = 128_000;
+  const rawVideoBps = Math.floor(targetTotalBits / Math.max(1, durationSeconds)) - audioBitsPerSecond;
+  const videoBitsPerSecond = Math.max(550_000, Math.min(2_400_000, rawVideoBps));
+
+  const canvasStream = canvas.captureStream(30);
+  let audioCtx: AudioContext | null = null;
+  try {
+    audioCtx = new AudioContext();
+    const sourceNode = audioCtx.createMediaElementSource(video);
+    const destNode = audioCtx.createMediaStreamDestination();
+    sourceNode.connect(destNode);
+    for (const track of destNode.stream.getAudioTracks()) {
+      canvasStream.addTrack(track);
+    }
+  } catch {
+    // Proceed cleanly if video track has no audio stream
+  }
+
+  const preferredMimes = [
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const selectedMime = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+
+  const recorder = new MediaRecorder(canvasStream, {
+    ...(selectedMime ? { mimeType: selectedMime } : {}),
+    videoBitsPerSecond,
+    audioBitsPerSecond,
+  });
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  let rafId = 0;
+  const drawFrame = () => {
+    if (!video.paused && !video.ended) {
+      ctx.drawImage(video, 0, 0, width, height);
+      const pct = Math.min(99, Math.round((video.currentTime / Math.max(1, durationSeconds)) * 100));
+      onProgress(pct);
+    }
+    rafId = requestAnimationFrame(drawFrame);
+  };
+
+  const compressedBlob = await new Promise<Blob>((resolve, reject) => {
+    recorder.onstop = () => {
+      cancelAnimationFrame(rafId);
+      resolve(new Blob(chunks, { type: selectedMime || "video/mp4" }));
+    };
+    recorder.onerror = () => {
+      cancelAnimationFrame(rafId);
+      reject(new Error("HD optimization failed on this browser. Try a smaller MP4 file."));
+    };
+
+    video.onended = () => {
+      if (recorder.state !== "inactive") recorder.stop();
+    };
+
+    recorder.start(500);
+    void video.play().then(() => {
+      rafId = requestAnimationFrame(drawFrame);
+    }).catch((err) => {
+      cancelAnimationFrame(rafId);
+      reject(err);
+    });
+  });
+
+  URL.revokeObjectURL(objectUrl);
+  if (audioCtx) {
+    void audioCtx.close().catch(() => {});
+  }
+  onProgress(100);
+
+  const baseName = file.name.replace(/\.[^.]+$/, "");
+  return new File([compressedBlob], `${baseName}.mp4`, { type: "video/mp4" });
 }
 
 async function prepareR2Upload(input: {
@@ -144,7 +265,7 @@ function UploadPage() {
       ACCEPTED_TYPES.includes(selected.type) ||
       ACCEPTED_EXTENSIONS.some((ext) => selected.name.toLowerCase().endsWith(ext));
     if (!typeOk) {
-      setError("Only MP4 video files are allowed.");
+      setError("Only MP4 or MOV video files are allowed.");
       setFile(null);
       return;
     }
@@ -160,12 +281,9 @@ function UploadPage() {
       }
       setDurationSeconds(dur);
       setFile(selected);
-      const failure = validateUpload(selected.size, dur, uploadsToday);
-      if (failure === "file-too-large") {
-        setError(`File is ${formatBytes(selected.size)}. The maximum is 25 MB.`);
-      } else if (failure === "duration-too-short") {
+      if (dur < MIN_VIDEO_DURATION_SECONDS) {
         setError(`Video is ${durationToText(dur)}. It must be at least 1 minute 30 seconds (90 seconds).`);
-      } else if (failure === "upload-limit-reached") {
+      } else if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
         setError(`You have already uploaded ${MAX_UPLOADS_PER_24_HOURS} videos in the last 24 hours.`);
       }
     };
@@ -187,28 +305,53 @@ function UploadPage() {
       setError(`Video must be at least 90 seconds long. Yours is ${durationToText(durationSeconds)}.`);
       return;
     }
-    if (file.size > MAX_VIDEO_BYTES) {
-      setError(`File is ${formatBytes(file.size)}. The maximum is 25 MB.`);
-      return;
-    }
-    const failure = validateUpload(file.size, durationSeconds, uploadsToday);
-    if (failure) {
-      if (failure === "file-too-large") setError("This file is over the 25 MB limit.");
-      else if (failure === "duration-too-short") setError("This video is under the 90-second minimum.");
-      else setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
+    if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
+      setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
       return;
     }
 
     setError(null);
+    let uploadFile = file;
+
+    if (file.size > MAX_VIDEO_BYTES) {
+      setStage("compressing");
+      setProgress(0);
+      try {
+        uploadFile = await compressVideoIfNeeded(file, durationSeconds, (pct) => setProgress(pct));
+      } catch (compressError) {
+        setError(
+          compressError instanceof Error
+            ? compressError.message
+            : "Could not compress this video automatically. Try an MP4 under 25 MB.",
+        );
+        setStage("idle");
+        return;
+      }
+    }
+
+    const failure = validateUpload(uploadFile.size, durationSeconds, uploadsToday);
+    if (failure) {
+      if (failure === "file-too-large") {
+        setError(`Compressed video is still ${formatBytes(uploadFile.size)} (max 25 MB). Try a shorter clip.`);
+      } else if (failure === "duration-too-short") {
+        setError("This video is under the 90-second minimum.");
+      } else {
+        setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
+      }
+      setStage("idle");
+      return;
+    }
+
     setStage("preparing");
+    setProgress(15);
 
     let prepareResult: { uploadUrl: string; videoId: string };
     try {
       prepareResult = await prepareR2Upload({
         title: title.trim(),
         durationSeconds,
-        fileSizeBytes: file.size,
-        mimeType: (file.type || "video/mp4") === "video/quicktime" ? "video/quicktime" : "video/mp4",
+        fileSizeBytes: uploadFile.size,
+        mimeType: "video/mp4",
       });
     } catch (prepareError) {
       setError(
@@ -221,15 +364,15 @@ function UploadPage() {
     }
 
     setStage("uploading");
-    setProgress(30);
+    setProgress(45);
 
     try {
       const putResponse = await fetch(prepareResult.uploadUrl, {
         method: "PUT",
         headers: {
-          "Content-Type": (file.type || "video/mp4") === "video/quicktime" ? "video/quicktime" : "video/mp4",
+          "Content-Type": "video/mp4",
         },
-        body: file,
+        body: uploadFile,
       });
 
       if (!putResponse.ok) {
@@ -267,7 +410,8 @@ function UploadPage() {
     toast.success("Video published! It is now live on Loop.");
   }
 
-  const isBusy = stage === "preparing" || stage === "uploading" || stage === "finalizing";
+  const isBusy = stage === "compressing" || stage === "preparing" || stage === "uploading" || stage === "finalizing";
+  const willAutoCompress = Boolean(file && file.size > MAX_VIDEO_BYTES);
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -275,7 +419,7 @@ function UploadPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Upload a video</h1>
           <p className="text-sm text-muted-foreground">
-            MP4 up to 25 MB. Videos must be at least 90 seconds (1.5 minutes) to be monetized.
+            MP4 up to 25 MB (larger files auto-compress in HD). Videos must be at least 90 seconds to be monetized.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -333,13 +477,14 @@ function UploadPage() {
             <Input
               id="video-file"
               type="file"
-              accept="video/mp4,.mp4"
+              accept="video/mp4,video/quicktime,.mp4,.mov"
               onChange={handleFileChange}
               disabled={isBusy}
             />
             {file && (
               <p className="text-xs text-muted-foreground">
                 {file.name} · {formatBytes(file.size)} · {durationToText(durationSeconds)} long
+                {willAutoCompress && " · Will auto-compress in HD before upload"}
               </p>
             )}
           </div>
@@ -349,6 +494,7 @@ function UploadPage() {
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {stage === "compressing" && "Optimizing video in HD (under 25 MB)..."}
                   {stage === "preparing" && "Preparing upload..."}
                   {stage === "uploading" && "Uploading video to storage..."}
                   {stage === "finalizing" && "Publishing to feed..."}
@@ -362,7 +508,7 @@ function UploadPage() {
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={isBusy || !file || !title.trim()} className="gap-2">
               <Upload className="h-4 w-4" />
-              {isBusy ? "Uploading..." : "Publish video"}
+              {isBusy ? "Processing..." : "Publish video"}
             </Button>
             {file && !isBusy && (
               <Button type="button" variant="ghost" onClick={resetVideo}>
