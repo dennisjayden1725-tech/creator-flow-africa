@@ -16,6 +16,7 @@ type VideoActionRailProps = {
   videoId: string;
   playbackUrl: string | null;
   title: string;
+  creatorUsername?: string;
   likeCount: number;
   layout?: "overlay" | "inline";
 };
@@ -45,10 +46,177 @@ function formatTimeAgo(iso: string): string {
   return `${Math.floor(diffHr / 24)}d ago`;
 }
 
+function drawBurnedWatermark(ctx: CanvasRenderingContext2D, width: number, height: number, username: string) {
+  const scale = Math.max(0.8, Math.min(1.6, width / 540));
+  const padX = Math.round(16 * scale);
+  const padY = Math.round(16 * scale);
+  const boxW = Math.round(170 * scale);
+  const boxH = Math.round(52 * scale);
+  const r = Math.round(12 * scale);
+
+  ctx.save();
+  ctx.fillStyle = "rgba(5, 8, 17, 0.72)";
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, boxW, boxH, r);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.lineWidth = Math.max(1, 1.5 * scale);
+  ctx.stroke();
+
+  const iconSize = Math.round(32 * scale);
+  const iconX = padX + Math.round(10 * scale);
+  const iconY = padY + Math.round((boxH - iconSize) / 2);
+
+  ctx.fillStyle = "#050811";
+  ctx.beginPath();
+  ctx.roundRect(iconX, iconY, iconSize, iconSize, Math.round(8 * scale));
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(iconX, iconY, iconX + iconSize, iconY + iconSize);
+  grad.addColorStop(0, "#3B82F6");
+  grad.addColorStop(0.5, "#38BDF8");
+  grad.addColorStop(1, "#FBBF24");
+
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = Math.max(2, 3.2 * scale);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  const cx = iconX + iconSize / 2;
+  const cy = iconY + iconSize / 2;
+  const rx = iconSize * 0.26;
+  const ry = iconSize * 0.17;
+  ctx.moveTo(cx, cy);
+  ctx.bezierCurveTo(cx - rx, cy - ry * 2, cx - rx * 2, cy + ry * 2, cx, cy);
+  ctx.bezierCurveTo(cx + rx, cy - ry * 2, cx + rx * 2, cy + ry * 2, cx, cy);
+  ctx.stroke();
+
+  ctx.fillStyle = "#FBBF24";
+  ctx.beginPath();
+  ctx.moveTo(cx - 2 * scale, cy - 4 * scale);
+  ctx.lineTo(cx - 2 * scale, cy + 4 * scale);
+  ctx.lineTo(cx + 5 * scale, cy);
+  ctx.closePath();
+  ctx.fill();
+
+  const textX = iconX + iconSize + Math.round(9 * scale);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `900 ${Math.round(15 * scale)}px system-ui, -apple-system, sans-serif`;
+  ctx.textBaseline = "top";
+  ctx.fillText("Loop", textX, padY + Math.round(9 * scale));
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.font = `600 ${Math.round(11 * scale)}px system-ui, -apple-system, sans-serif`;
+  const handle = `@${username || "creator"}`;
+  ctx.fillText(handle.slice(0, 18), textX, padY + Math.round(28 * scale));
+  ctx.restore();
+}
+
+async function renderWatermarkedVideo(playbackUrl: string, username: string): Promise<Blob> {
+  const response = await fetch(playbackUrl);
+  if (!response.ok) throw new Error("Could not fetch video.");
+  const sourceBlob = await response.blob();
+  const objectUrl = URL.createObjectURL(sourceBlob);
+
+  const video = document.createElement("video");
+  video.src = objectUrl;
+  video.playsInline = true;
+  video.muted = false;
+  video.crossOrigin = "anonymous";
+
+  await new Promise<void>((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error("Could not read video stream."));
+  });
+
+  const width = video.videoWidth || 720;
+  const height = video.videoHeight || 1280;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    URL.revokeObjectURL(objectUrl);
+    return sourceBlob;
+  }
+
+  const stream = canvas.captureStream(30);
+  let audioCtx: AudioContext | null = null;
+  try {
+    audioCtx = new AudioContext();
+    const srcNode = audioCtx.createMediaElementSource(video);
+    const destNode = audioCtx.createMediaStreamDestination();
+    srcNode.connect(destNode);
+    for (const track of destNode.stream.getAudioTracks()) {
+      stream.addTrack(track);
+    }
+  } catch {
+    // Video has no audio track
+  }
+
+  const mimeCandidates = [
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+
+  const recorder = new MediaRecorder(stream, {
+    ...(mimeType ? { mimeType } : {}),
+    videoBitsPerSecond: 2_200_000,
+    audioBitsPerSecond: 128_000,
+  });
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  let rafId = 0;
+  const renderLoop = () => {
+    if (!video.paused && !video.ended) {
+      ctx.drawImage(video, 0, 0, width, height);
+      drawBurnedWatermark(ctx, width, height, username);
+    }
+    rafId = requestAnimationFrame(renderLoop);
+  };
+
+  const resultBlob = await new Promise<Blob>((resolve, reject) => {
+    recorder.onstop = () => {
+      cancelAnimationFrame(rafId);
+      resolve(new Blob(chunks, { type: mimeType || "video/mp4" }));
+    };
+    recorder.onerror = () => {
+      cancelAnimationFrame(rafId);
+      reject(new Error("Could not burn watermark."));
+    };
+    video.onended = () => {
+      if (recorder.state !== "inactive") recorder.stop();
+    };
+
+    recorder.start(400);
+    void video.play().then(() => {
+      rafId = requestAnimationFrame(renderLoop);
+    }).catch((err) => {
+      cancelAnimationFrame(rafId);
+      reject(err);
+    });
+  });
+
+  URL.revokeObjectURL(objectUrl);
+  if (audioCtx) {
+    void audioCtx.close().catch(() => {});
+  }
+  return resultBlob;
+}
+
 export function VideoActionRail({
   videoId,
   playbackUrl,
   title,
+  creatorUsername = "creator",
   likeCount,
   layout = "overlay",
 }: VideoActionRailProps) {
@@ -224,7 +392,7 @@ export function VideoActionRail({
 
   async function shareToWhatsApp() {
     const base = "https://wa.me";
-    const query = encodeURIComponent(`${title} — ${shareUrl}`);
+    const query = encodeURIComponent(`${title} by @${creatorUsername} on Loop — ${shareUrl}`);
     window.open(`${base}?text=${query}`, "_blank", "noopener,noreferrer");
   }
 
@@ -234,7 +402,7 @@ export function VideoActionRail({
       return;
     }
     try {
-      await navigator.share({ title, url: shareUrl });
+      await navigator.share({ title: `${title} · @${creatorUsername} on Loop`, url: shareUrl });
     } catch {
       /* user dismissed the share sheet */
     }
@@ -246,22 +414,21 @@ export function VideoActionRail({
       return;
     }
     setDownloading(true);
+    toast.info(`Burning Loop & @${creatorUsername} watermark onto video...`);
     try {
-      const response = await fetch(playbackUrl);
-      if (!response.ok) throw new Error();
-      const blob = await response.blob();
+      const blob = await renderWatermarkedVideo(playbackUrl, creatorUsername);
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
-      anchor.download = `${title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "loop-video"}.mp4`;
+      const safeTitle = title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "loop-video";
+      anchor.download = `${safeTitle}-loop-${creatorUsername}.mp4`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(objectUrl);
-      toast.success("Video downloading…");
+      toast.success("Watermarked video downloaded!");
     } catch {
-      toast.error("The video could not be downloaded. Try again.");
-      window.open(playbackUrl, "_blank", "noopener,noreferrer");
+      toast.error("Could not download watermarked video. Try again.");
     } finally {
       setDownloading(false);
     }
@@ -448,7 +615,7 @@ export function VideoActionRail({
       >
         <Download />
       </Button>
-      <span className={labelClass}>Download</span>
+      <span className={labelClass}>{downloading ? "Saving..." : "Download"}</span>
     </div>
   );
 }
