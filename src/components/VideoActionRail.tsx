@@ -29,13 +29,14 @@ type VideoComment = {
   created_at: string;
 };
 
+const QUICK_EMOJIS = ["😂", "❤️", "😭", "🔥", "😍", "👏", "🙌", "💯", "😮", "😢"];
+
 function formatCount(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function formatTimeAgo(iso: string, serverOffsetMs = 0): string {
-  const correctedNow = Date.now() + serverOffsetMs;
-  const diffSec = Math.max(0, Math.floor((correctedNow - new Date(iso).getTime()) / 1000));
+function formatTimeAgo(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
@@ -60,10 +61,10 @@ export function VideoActionRail({
   const [commentText, setCommentText] = useState("");
   const [loadingComments, setLoadingComments] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
-  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const likeBusyRef = useRef(false);
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setCount(likeCount);
@@ -87,20 +88,6 @@ export function VideoActionRail({
     if (!commentsOpen) return;
     let active = true;
     setLoadingComments(true);
-
-    // Measure exact clock difference between user's PC/phone and server time
-    void fetch(window.location.origin, { method: "HEAD", cache: "no-store" })
-      .then((res) => {
-        const serverDate = res.headers.get("date");
-        if (active && serverDate) {
-          const parsed = new Date(serverDate).getTime();
-          if (Number.isFinite(parsed)) {
-            setServerOffsetMs(parsed - Date.now());
-          }
-        }
-      })
-      .catch(() => {});
-
     void supabase
       .from("video_comments" as never)
       .select("*")
@@ -163,6 +150,15 @@ export function VideoActionRail({
       toast.error("Could not save your like. Try again.");
     }
     likeBusyRef.current = false;
+  }
+
+  function appendEmoji(emoji: string) {
+    if (!user) {
+      toast.error("Sign in to comment on videos.");
+      return;
+    }
+    setCommentText((prev) => (prev.length + emoji.length <= 500 ? `${prev}${emoji}` : prev));
+    commentInputRef.current?.focus();
   }
 
   async function submitComment(event: FormEvent<HTMLFormElement>) {
@@ -313,7 +309,7 @@ export function VideoActionRail({
             <p className="text-sm font-bold">Comments ({commentCount})</p>
           </div>
 
-          <div className="max-h-60 space-y-3 overflow-y-auto pr-1">
+          <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
             {loadingComments ? (
               <p className="py-6 text-center text-xs text-muted-foreground">Loading comments...</p>
             ) : comments.length === 0 ? (
@@ -327,7 +323,7 @@ export function VideoActionRail({
                     <p className="font-semibold">
                       @{item.username}{" "}
                       <span className="font-normal text-muted-foreground">
-                        · {formatTimeAgo(item.created_at, serverOffsetMs)}
+                        · {formatTimeAgo(item.created_at)}
                       </span>
                     </p>
                     <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
@@ -347,25 +343,42 @@ export function VideoActionRail({
             )}
           </div>
 
-          <form onSubmit={submitComment} className="mt-3 flex items-center gap-2 border-t border-border pt-2">
-            <Input
-              placeholder={user ? "Add a comment..." : "Sign in to comment"}
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              disabled={!user || postingComment}
-              maxLength={500}
-              className="h-9 text-xs"
-            />
-            <Button
-              type="submit"
-              size="icon"
-              disabled={!user || postingComment || !commentText.trim()}
-              aria-label="Send comment"
-              className="size-9 shrink-0"
-            >
-              <Send className="size-3.5" />
-            </Button>
-          </form>
+          <div className="mt-3 border-t border-border pt-2">
+            <div className="mb-2 flex items-center justify-between gap-1 overflow-x-auto pb-1">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => appendEmoji(emoji)}
+                  aria-label={`Add ${emoji} emoji`}
+                  className="rounded-md px-1.5 py-1 text-base transition-transform hover:scale-125 hover:bg-accent"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={submitComment} className="flex items-center gap-2">
+              <Input
+                ref={commentInputRef}
+                placeholder={user ? "Add a comment..." : "Sign in to comment"}
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                disabled={!user || postingComment}
+                maxLength={500}
+                className="h-9 text-xs"
+              />
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!user || postingComment || !commentText.trim()}
+                aria-label="Send comment"
+                className="size-9 shrink-0"
+              >
+                <Send className="size-3.5" />
+              </Button>
+            </form>
+          </div>
         </PopoverContent>
       </Popover>
       <span className={labelClass}>{formatCount(commentCount)}</span>
