@@ -1,12 +1,21 @@
-import { Link } from "@tanstack/react-router";
-import { Clapperboard, Compass, LogOut, Upload, UserRound, Wallet } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Clapperboard, Compass, LogOut, Play, Search, Upload, UserRound, Wallet, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useLoopAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 
 type LoopShellProps = {
   children: React.ReactNode;
+};
+
+type SearchVideoHit = {
+  id: string;
+  title: string;
+  creator_username: string;
+  view_count: number;
 };
 
 function LoopLogoMark({ className = "size-12" }: { className?: string }) {
@@ -49,6 +58,164 @@ function LoopLogoMark({ className = "size-12" }: { className?: string }) {
       />
       <polygon points="232,208 232,304 316,256" fill="url(#playGrad)" />
     </svg>
+  );
+}
+
+function CreatorSearchBar() {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<SearchVideoHit[]>([]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    const cleaned = query.trim().replace(/^@+/, "");
+    if (!cleaned) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+
+    let active = true;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void supabase
+        .from("videos")
+        .select("id, title, creator_username, view_count")
+        .eq("status", "published")
+        .or(`creator_username.ilike.%${cleaned}%,title.ilike.%${cleaned}%`)
+        .order("view_count", { ascending: false })
+        .limit(12)
+        .then(({ data }) => {
+          if (!active) return;
+          setResults((data as SearchVideoHit[] | null) ?? []);
+          setSearching(false);
+        });
+    }, 220);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
+  // Group unique creators from matching results
+  const matchingCreators = Array.from(
+    results.reduce((map, item) => {
+      if (!map.has(item.creator_username)) {
+        map.set(item.creator_username, item);
+      }
+      return map;
+    }, new Map<string, SearchVideoHit>()).values(),
+  ).slice(0, 4);
+
+  function goToVideo(videoId: string) {
+    setOpen(false);
+    void navigate({ to: "/watch/$videoId", params: { videoId }, search: { t: 0 } });
+  }
+
+  return (
+    <div ref={containerRef} className="relative mx-2 flex-1 max-w-md sm:mx-4">
+      <div className="relative flex items-center">
+        <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          placeholder="Search @creator or video..."
+          aria-label="Search creators or videos"
+          className="h-9 rounded-full bg-muted/60 pl-9 pr-8 text-xs sm:text-sm"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setResults([]);
+            }}
+            aria-label="Clear search"
+            className="absolute right-2.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
+      </div>
+
+      {open && query.trim().length > 0 && (
+        <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
+          {searching ? (
+            <p className="py-5 text-center text-xs text-muted-foreground">Searching creators...</p>
+          ) : results.length === 0 ? (
+            <p className="py-5 text-center text-xs text-muted-foreground">
+              No creators or videos found for &ldquo;{query.trim()}&rdquo;
+            </p>
+          ) : (
+            <div className="max-h-80 space-y-3 overflow-y-auto">
+              {matchingCreators.length > 0 && (
+                <div>
+                  <p className="px-2 pb-1 text-[11px] font-bold uppercase text-muted-foreground">Creators</p>
+                  <div className="grid gap-1">
+                    {matchingCreators.map((creator) => (
+                      <button
+                        key={creator.creator_username}
+                        type="button"
+                        onClick={() => goToVideo(creator.id)}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent"
+                      >
+                        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-extrabold text-primary">
+                          {creator.creator_username.slice(0, 1).toUpperCase()}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold">@{creator.creator_username}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            Latest: {creator.title}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <p className="px-2 pb-1 text-[11px] font-bold uppercase text-muted-foreground">Videos</p>
+                <div className="grid gap-1">
+                  {results.slice(0, 5).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => goToVideo(item.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold">{item.title}</p>
+                        <p className="truncate text-[11px] text-muted-foreground">@{item.creator_username}</p>
+                      </div>
+                      <Play className="size-3.5 shrink-0 text-primary" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -124,23 +291,27 @@ export function LoopShell({ children }: LoopShellProps) {
       </aside>
 
       <div className="min-h-screen lg:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-7">
-          <Link to="/" className="flex items-center gap-2.5 lg:hidden">
-            <LoopLogoMark className="size-10 shrink-0 rounded-xl shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30" />
-            <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-2xl font-black tracking-tight text-transparent">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 backdrop-blur-md sm:px-7">
+          <Link to="/" className="flex shrink-0 items-center gap-2 lg:hidden">
+            <LoopLogoMark className="size-9 shrink-0 rounded-xl shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30" />
+            <span className="hidden bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-xl font-black tracking-tight text-transparent xs:inline sm:inline">
               Loop
             </span>
           </Link>
-          <div className="hidden items-center gap-2 text-sm text-muted-foreground sm:flex">
+
+          <CreatorSearchBar />
+
+          <div className="hidden items-center gap-2 text-xs text-muted-foreground xl:flex">
             <Clapperboard className="size-4 text-primary" />
             <span>Made for the next generation of African creators</span>
           </div>
+
           {user ? (
-            <Button asChild size="sm" variant="outline" className="ml-auto lg:hidden">
-              <Link to="/dashboard"><Wallet /> Studio</Link>
+            <Button asChild size="sm" variant="outline" className="shrink-0 lg:hidden">
+              <Link to="/dashboard"><Wallet className="size-4" /> Studio</Link>
             </Button>
           ) : (
-            <Button asChild size="sm" variant="outline" className="ml-auto lg:hidden">
+            <Button asChild size="sm" variant="outline" className="shrink-0 lg:hidden">
               <Link to="/login">Sign in</Link>
             </Button>
           )}
