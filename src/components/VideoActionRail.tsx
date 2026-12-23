@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, Heart, Link2, Share2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Check, Download, Heart, Link2, MessageCircle, Send, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
@@ -19,8 +20,27 @@ type VideoActionRailProps = {
   layout?: "overlay" | "inline";
 };
 
+type VideoComment = {
+  id: string;
+  video_id: string;
+  user_id: string;
+  username: string;
+  body: string;
+  created_at: string;
+};
+
 function formatCount(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+function formatTimeAgo(iso: string): string {
+  const diffSec = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
 }
 
 export function VideoActionRail({
@@ -33,6 +53,12 @@ export function VideoActionRail({
   const { user } = useLoopAuth();
   const [liked, setLiked] = useState(false);
   const [count, setCount] = useState(likeCount);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<VideoComment[]>([]);
+  const [commentCount, setCommentCount] = useState(0);
+  const [commentText, setCommentText] = useState("");
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [postingComment, setPostingComment] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const likeBusyRef = useRef(false);
@@ -40,6 +66,42 @@ export function VideoActionRail({
   useEffect(() => {
     setCount(likeCount);
   }, [likeCount]);
+
+  useEffect(() => {
+    let active = true;
+    void supabase
+      .from("video_comments" as never)
+      .select("id", { count: "exact", head: true })
+      .eq("video_id", videoId)
+      .then(({ count: c }) => {
+        if (active) setCommentCount(c ?? 0);
+      });
+    return () => {
+      active = false;
+    };
+  }, [videoId]);
+
+  useEffect(() => {
+    if (!commentsOpen) return;
+    let active = true;
+    setLoadingComments(true);
+    void supabase
+      .from("video_comments" as never)
+      .select("*")
+      .eq("video_id", videoId)
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .then(({ data }) => {
+        if (!active) return;
+        const list = (data as VideoComment[] | null) ?? [];
+        setComments(list);
+        setCommentCount(list.length);
+        setLoadingComments(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [commentsOpen, videoId]);
 
   useEffect(() => {
     let active = true;
@@ -85,6 +147,58 @@ export function VideoActionRail({
       toast.error("Could not save your like. Try again.");
     }
     likeBusyRef.current = false;
+  }
+
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || postingComment) return;
+    if (!user) {
+      toast.error("Sign in to comment on videos.");
+      return;
+    }
+    setPostingComment(true);
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("username")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const fallbackName = user.email ? user.email.split("@")[0] : "creator";
+    const username = (profile?.username || fallbackName).replace(/^@+/, "");
+
+    const { data, error } = await supabase
+      .from("video_comments" as never)
+      .insert({
+        video_id: videoId,
+        user_id: user.id,
+        username,
+        body: trimmed,
+      } as never)
+      .select("*")
+      .single();
+
+    setPostingComment(false);
+    if (error || !data) {
+      toast.error(error?.message || "Could not post comment. Try again.");
+      return;
+    }
+    setComments((prev) => [data as VideoComment, ...prev]);
+    setCommentCount((c) => c + 1);
+    setCommentText("");
+  }
+
+  async function deleteComment(commentId: string) {
+    const { error } = await supabase
+      .from("video_comments" as never)
+      .delete()
+      .eq("id", commentId);
+    if (error) {
+      toast.error("Could not delete comment.");
+      return;
+    }
+    setComments((prev) => prev.filter((item) => item.id !== commentId));
+    setCommentCount((c) => Math.max(0, c - 1));
   }
 
   async function copyLink() {
@@ -161,6 +275,84 @@ export function VideoActionRail({
         <Heart className={liked ? "fill-current" : ""} />
       </Button>
       <span className={labelClass}>{formatCount(count)}</span>
+
+      <Popover open={commentsOpen} onOpenChange={setCommentsOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            size="icon"
+            aria-label="Open comments"
+            aria-expanded={commentsOpen}
+            className={buttonClass}
+          >
+            <MessageCircle />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          side={layout === "overlay" ? "left" : "bottom"}
+          align="end"
+          className="w-80 p-3 sm:w-96"
+          aria-label="Video comments"
+        >
+          <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+            <p className="text-sm font-bold">Comments ({commentCount})</p>
+          </div>
+
+          <div className="max-h-60 space-y-3 overflow-y-auto pr-1">
+            {loadingComments ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">Loading comments...</p>
+            ) : comments.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                No comments yet. Start the conversation!
+              </p>
+            ) : (
+              comments.map((item) => (
+                <div key={item.id} className="flex items-start justify-between gap-2 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">
+                      @{item.username}{" "}
+                      <span className="font-normal text-muted-foreground">
+                        · {formatTimeAgo(item.created_at)}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
+                  </div>
+                  {user && user.id === item.user_id && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteComment(item.id)}
+                      aria-label="Delete comment"
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={submitComment} className="mt-3 flex items-center gap-2 border-t border-border pt-2">
+            <Input
+              placeholder={user ? "Add a comment..." : "Sign in to comment"}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              disabled={!user || postingComment}
+              maxLength={500}
+              className="h-9 text-xs"
+            />
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!user || postingComment || !commentText.trim()}
+              aria-label="Send comment"
+              className="size-9 shrink-0"
+            >
+              <Send className="size-3.5" />
+            </Button>
+          </form>
+        </PopoverContent>
+      </Popover>
+      <span className={labelClass}>{formatCount(commentCount)}</span>
 
       <Popover open={shareOpen} onOpenChange={setShareOpen}>
         <PopoverTrigger asChild>
