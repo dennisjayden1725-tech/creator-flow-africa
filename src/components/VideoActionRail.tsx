@@ -33,8 +33,9 @@ function formatCount(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function formatTimeAgo(iso: string): string {
-  const diffSec = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+function formatTimeAgo(iso: string, serverOffsetMs = 0): string {
+  const correctedNow = Date.now() + serverOffsetMs;
+  const diffSec = Math.max(0, Math.floor((correctedNow - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
@@ -59,6 +60,7 @@ export function VideoActionRail({
   const [commentText, setCommentText] = useState("");
   const [loadingComments, setLoadingComments] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const likeBusyRef = useRef(false);
@@ -85,6 +87,20 @@ export function VideoActionRail({
     if (!commentsOpen) return;
     let active = true;
     setLoadingComments(true);
+
+    // Measure exact clock difference between user's PC/phone and server time
+    void fetch(window.location.origin, { method: "HEAD", cache: "no-store" })
+      .then((res) => {
+        const serverDate = res.headers.get("date");
+        if (active && serverDate) {
+          const parsed = new Date(serverDate).getTime();
+          if (Number.isFinite(parsed)) {
+            setServerOffsetMs(parsed - Date.now());
+          }
+        }
+      })
+      .catch(() => {});
+
     void supabase
       .from("video_comments" as never)
       .select("*")
@@ -212,7 +228,7 @@ export function VideoActionRail({
 
   async function shareToWhatsApp() {
     window.open(
-      `https://wa.me/?text=${encodeURIComponent(`${title} — ${shareUrl}`)}`,
+      `https://wa.me{encodeURIComponent(`${title} — ${shareUrl}`)}`,
       "_blank",
       "noopener,noreferrer",
     );
@@ -311,7 +327,7 @@ export function VideoActionRail({
                     <p className="font-semibold">
                       @{item.username}{" "}
                       <span className="font-normal text-muted-foreground">
-                        · {formatTimeAgo(item.created_at)}
+                        · {formatTimeAgo(item.created_at, serverOffsetMs)}
                       </span>
                     </p>
                     <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
