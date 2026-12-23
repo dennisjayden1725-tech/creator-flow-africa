@@ -58,12 +58,10 @@ function WatchPage() {
         setLoading(false);
 
         if (current) {
-          // Increment public view_count on every watch (monetized_views_count stays capped 1/24h inside player)
           const nextViews = (current.view_count ?? 0) + 1;
           setRow({ ...current, view_count: nextViews });
           void supabase.from("videos").update({ view_count: nextViews }).eq("id", current.id);
 
-          // Load more videos from this creator
           const { data: creatorVideos } = await supabase
             .from("videos")
             .select("*")
@@ -84,7 +82,6 @@ function WatchPage() {
 
   const video = useMemo(() => (row ? toPlayableVideo(row) : null), [row]);
 
-  // Auto-seek to ?t=30 once main video starts playing after pre-roll ad
   useEffect(() => {
     if (!video || !t || t <= 0 || soughtRef.current) return;
     const container = playerContainerRef.current;
@@ -97,7 +94,6 @@ function WatchPage() {
       }
       const vidEl = container.querySelector("video");
       if (!vidEl) return;
-      // Wait until main video duration matches (> 35s) so we don't seek inside a short pre-roll ad
       if (vidEl.readyState >= 1 && vidEl.duration > t + 5 && !vidEl.paused) {
         vidEl.currentTime = t;
         soughtRef.current = true;
@@ -151,6 +147,7 @@ function WatchPage() {
             videoId={row.id}
             playbackUrl={video.playback_url}
             title={video.title}
+            creatorUsername={video.creator_username}
             likeCount={row.like_count ?? 0}
             layout="inline"
           />
@@ -162,6 +159,7 @@ function WatchPage() {
           videoId={row.id}
           playbackUrl={video.playback_url}
           title={video.title}
+          creatorUsername={video.creator_username}
           likeCount={row.like_count ?? 0}
           layout="inline"
         />
