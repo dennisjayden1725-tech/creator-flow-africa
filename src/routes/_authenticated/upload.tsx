@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -7,6 +15,7 @@ import {
   Crop,
   Info,
   Loader2,
+  Move,
   Scissors,
   SlidersHorizontal,
   Type,
@@ -46,16 +55,63 @@ const ACCEPTED_EXTENSIONS = [".mp4", ".mov"];
 
 type UploadStage = "idle" | "processing" | "preparing" | "uploading" | "finalizing" | "done";
 type CropRatio = "original" | "9:16" | "1:1";
-type TextPosition = "top" | "center" | "bottom";
 type TextStyle = "white-shadow" | "yellow-hook" | "dark-pill";
+type TextFontId = "classic" | "modern" | "serif" | "mono" | "rounded" | "impact";
+
+const FONT_OPTIONS: { id: TextFontId; label: string; cssFamily: string; canvasFont: string; weight: string }[] = [
+  {
+    id: "classic",
+    label: "Classic",
+    cssFamily: "system-ui, -apple-system, sans-serif",
+    canvasFont: "system-ui, -apple-system, sans-serif",
+    weight: "800",
+  },
+  {
+    id: "modern",
+    label: "Modern",
+    cssFamily: "'Manrope', 'Segoe UI', sans-serif",
+    canvasFont: "Manrope, 'Segoe UI', sans-serif",
+    weight: "700",
+  },
+  {
+    id: "serif",
+    label: "Editorial",
+    cssFamily: "Georgia, 'Times New Roman', serif",
+    canvasFont: "Georgia, 'Times New Roman', serif",
+    weight: "700",
+  },
+  {
+    id: "mono",
+    label: "Typewriter",
+    cssFamily: "'Courier New', Courier, monospace",
+    canvasFont: "'Courier New', Courier, monospace",
+    weight: "700",
+  },
+  {
+    id: "rounded",
+    label: "Rounded",
+    cssFamily: "'Trebuchet MS', 'Comic Sans MS', cursive, sans-serif",
+    canvasFont: "'Trebuchet MS', sans-serif",
+    weight: "800",
+  },
+  {
+    id: "impact",
+    label: "Impact",
+    cssFamily: "Impact, 'Arial Black', sans-serif",
+    canvasFont: "Impact, 'Arial Black', sans-serif",
+    weight: "900",
+  },
+];
 
 type VideoEditOptions = {
   trimStart: number;
   trimEnd: number;
   cropRatio: CropRatio;
   overlayText: string;
-  textPosition: TextPosition;
+  textX: number; // percentage 10..90
+  textY: number; // percentage 10..90
   textStyle: TextStyle;
+  textFont: TextFontId;
 };
 
 function formatBytes(bytes: number): string {
@@ -80,13 +136,14 @@ function drawOverlayTextOnCanvas(
   const text = options.overlayText.trim();
   if (!text) return;
 
+  const fontSpec = FONT_OPTIONS.find((f) => f.id === options.textFont) ?? FONT_OPTIONS[0]!;
+
   ctx.save();
-  const fontSize = Math.max(20, Math.round(width * 0.052));
-  ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
+  const fontSize = Math.max(20, Math.round(width * 0.054));
+  ctx.font = `${fontSpec.weight} ${fontSize}px ${fontSpec.canvasFont}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  // Word-wrap text neatly into lines up to 84% of canvas width
   const maxLineWidth = width * 0.84;
   const words = text.split(/\s+/);
   const lines: string[] = [];
@@ -105,14 +162,9 @@ function drawOverlayTextOnCanvas(
 
   const lineHeight = Math.round(fontSize * 1.28);
   const blockHeight = lines.length * lineHeight;
-  const centerX = width / 2;
-
-  let startY = height * 0.5 - blockHeight / 2 + lineHeight / 2;
-  if (options.textPosition === "top") {
-    startY = Math.max(fontSize * 1.6, height * 0.14);
-  } else if (options.textPosition === "bottom") {
-    startY = height - Math.max(fontSize * 1.8, height * 0.16) - blockHeight + lineHeight / 2;
-  }
+  const centerX = (options.textX / 100) * width;
+  const centerY = (options.textY / 100) * height;
+  const startY = centerY - blockHeight / 2 + lineHeight / 2;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
@@ -170,7 +222,6 @@ async function processVideoIfNeeded(
   const needsCompression = file.size > MAX_VIDEO_BYTES;
   const trimmedDuration = Math.max(1, options.trimEnd - options.trimStart);
 
-  // If no edits were applied and file is already <= 25 MB, upload untouched at full speed
   if (!hasTrim && !hasCrop && !hasText && !needsCompression) {
     return { file, finalDurationSeconds: rawDurationSeconds };
   }
@@ -190,7 +241,6 @@ async function processVideoIfNeeded(
   const srcW = video.videoWidth || 1280;
   const srcH = video.videoHeight || 720;
 
-  // Compute source crop rectangle
   let sx = 0;
   let sy = 0;
   let sW = srcW;
@@ -214,7 +264,6 @@ async function processVideoIfNeeded(
     sH = side;
   }
 
-  // Output dimensions capped cleanly at 720p/1280px max edge for crisp HD under 25 MB
   const maxLongEdge = 1280;
   const scale = Math.min(1, maxLongEdge / Math.max(sW, sH));
   const width = Math.max(2, Math.round((sW * scale) / 2) * 2);
@@ -229,7 +278,6 @@ async function processVideoIfNeeded(
     throw new Error("Your browser does not support video editing/compression. Please upload an MP4 under 25 MB.");
   }
 
-  // Dynamic HD bitrate targeting 21.5 MB max
   const targetTotalBits = 21.5 * 1024 * 1024 * 8;
   const audioBitsPerSecond = 128_000;
   const rawVideoBps = Math.floor(targetTotalBits / Math.max(1, trimmedDuration)) - audioBitsPerSecond;
@@ -407,11 +455,15 @@ function UploadPage() {
   const [trimEnd, setTrimEnd] = useState(0);
   const [cropRatio, setCropRatio] = useState<CropRatio>("original");
   const [overlayText, setOverlayText] = useState("");
-  const [textPosition, setTextPosition] = useState<TextPosition>("top");
+  const [textX, setTextX] = useState(50);
+  const [textY, setTextY] = useState(20);
   const [textStyle, setTextStyle] = useState<TextStyle>("dark-pill");
+  const [textFont, setTextFont] = useState<TextFontId>("classic");
+  const [draggingText, setDraggingText] = useState(false);
 
   const videoProbeRef = useRef<HTMLVideoElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -439,6 +491,9 @@ function UploadPage() {
     setTrimEnd(0);
     setCropRatio("original");
     setOverlayText("");
+    setTextX(50);
+    setTextY(20);
+    setTextFont("classic");
     setEditorOpen(false);
     setStage("idle");
     setProgress(0);
@@ -482,6 +537,8 @@ function UploadPage() {
       setTrimEnd(Math.floor(dur));
       setCropRatio("original");
       setOverlayText("");
+      setTextX(50);
+      setTextY(20);
       setFile(selected);
       if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
         setError(`You have already uploaded ${MAX_UPLOADS_PER_24_HOURS} videos in the last 24 hours.`);
@@ -493,6 +550,37 @@ function UploadPage() {
       setFile(null);
     };
     probe.src = nextUrl;
+  }
+
+  function updateTextPositionFromPointer(clientX: number, clientY: number) {
+    const box = previewBoxRef.current;
+    if (!box) return;
+    const rect = box.getBoundingClientRect();
+    const pctX = ((clientX - rect.left) / rect.width) * 100;
+    const pctY = ((clientY - rect.top) / rect.height) * 100;
+    setTextX(Math.max(12, Math.min(88, Math.round(pctX))));
+    setTextY(Math.max(10, Math.min(88, Math.round(pctY))));
+  }
+
+  function handleTextPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingText(true);
+    updateTextPositionFromPointer(event.clientX, event.clientY);
+  }
+
+  function handleTextPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!draggingText) return;
+    updateTextPositionFromPointer(event.clientX, event.clientY);
+  }
+
+  function handleTextPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!draggingText) return;
+    setDraggingText(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   }
 
   const effectiveDuration = Math.max(1, trimEnd > trimStart ? trimEnd - trimStart : durationSeconds);
@@ -530,8 +618,10 @@ function UploadPage() {
             trimEnd: trimEnd > trimStart ? trimEnd : durationSeconds,
             cropRatio,
             overlayText,
-            textPosition,
+            textX,
+            textY,
             textStyle,
+            textFont,
           },
           (pct) => setProgress(pct),
         );
@@ -633,6 +723,7 @@ function UploadPage() {
   const willAutoCompress = Boolean(file && file.size > MAX_VIDEO_BYTES);
   const isShortVideo = Boolean(file && effectiveDuration > 0 && effectiveDuration < MIN_VIDEO_DURATION_SECONDS);
   const isMonetizedEligible = Boolean(file && effectiveDuration >= MIN_VIDEO_DURATION_SECONDS);
+  const activeFont = FONT_OPTIONS.find((f) => f.id === textFont) ?? FONT_OPTIONS[0]!;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 pb-24">
@@ -752,12 +843,13 @@ function UploadPage() {
 
               {editorOpen && (
                 <div className="space-y-5 pt-2">
-                  {/* Live Visual Preview with Crop & Overlay Text */}
-                  <div className="flex justify-center">
+                  {/* Live Visual Preview with Crop & Click-and-Drag Overlay Text */}
+                  <div className="flex flex-col items-center gap-2">
                     <div
-                      className={`relative overflow-hidden rounded-xl border border-border bg-black ${
+                      ref={previewBoxRef}
+                      className={`relative select-none overflow-hidden rounded-xl border border-border bg-black ${
                         cropRatio === "9:16"
-                          ? "aspect-[9/16] w-56"
+                          ? "aspect-[9/16] w-60"
                           : cropRatio === "1:1"
                             ? "aspect-square w-64"
                             : "aspect-video w-full max-w-md"
@@ -773,16 +865,23 @@ function UploadPage() {
                       />
                       {overlayText.trim() && (
                         <div
-                          className={`pointer-events-none absolute inset-x-3 flex justify-center text-center ${
-                            textPosition === "top"
-                              ? "top-4"
-                              : textPosition === "bottom"
-                                ? "bottom-12"
-                                : "top-1/2 -translate-y-1/2"
+                          onPointerDown={handleTextPointerDown}
+                          onPointerMove={handleTextPointerMove}
+                          onPointerUp={handleTextPointerUp}
+                          onPointerCancel={handleTextPointerUp}
+                          style={{
+                            left: `${textX}%`,
+                            top: `${textY}%`,
+                            fontFamily: activeFont.cssFamily,
+                            fontWeight: Number(activeFont.weight),
+                          }}
+                          title="Click and drag to move text"
+                          className={`absolute z-20 max-w-[85%] -translate-x-1/2 -translate-y-1/2 touch-none text-center transition-shadow ${
+                            draggingText ? "cursor-grabbing ring-2 ring-primary" : "cursor-grab hover:ring-1 hover:ring-white/60"
                           }`}
                         >
                           <span
-                            className={`max-w-full break-words px-3 py-1 text-sm font-extrabold leading-snug ${
+                            className={`inline-block break-words px-3 py-1 text-sm leading-snug ${
                               textStyle === "dark-pill"
                                 ? "rounded-lg bg-black/80 text-white"
                                 : textStyle === "yellow-hook"
@@ -795,6 +894,23 @@ function UploadPage() {
                         </div>
                       )}
                     </div>
+                    {overlayText.trim() && (
+                      <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <Move className="size-3 text-primary" /> Click &amp; drag the text on the video to move it
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTextX(50);
+                            setTextY(50);
+                          }}
+                          className="underline hover:text-foreground"
+                        >
+                          Center text
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Crop / Aspect Ratio Controls */}
@@ -879,8 +995,8 @@ function UploadPage() {
                     </div>
                   </div>
 
-                  {/* On-Video Text Overlay Controls */}
-                  <div className="space-y-2">
+                  {/* On-Video Text Overlay, Fonts & Color Styles */}
+                  <div className="space-y-3">
                     <Label htmlFor="overlay-text" className="flex items-center gap-1.5 text-xs">
                       <Type className="size-3.5 text-primary" /> On-Video Hook Text (optional)
                     </Label>
@@ -894,40 +1010,48 @@ function UploadPage() {
                       className="text-sm"
                     />
                     {overlayText.trim().length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex gap-1.5">
-                          {(["top", "center", "bottom"] as const).map((pos) => (
-                            <Button
-                              key={pos}
-                              type="button"
-                              size="sm"
-                              variant={textPosition === pos ? "secondary" : "ghost"}
-                              onClick={() => setTextPosition(pos)}
-                              className="h-7 px-2.5 text-xs capitalize"
-                            >
-                              {pos}
-                            </Button>
-                          ))}
+                      <div className="space-y-2.5 pt-1">
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-medium text-muted-foreground">Font Style</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {FONT_OPTIONS.map((font) => (
+                              <Button
+                                key={font.id}
+                                type="button"
+                                size="sm"
+                                variant={textFont === font.id ? "default" : "outline"}
+                                onClick={() => setTextFont(font.id)}
+                                style={{ fontFamily: font.cssFamily }}
+                                className="h-7 px-2.5 text-xs"
+                              >
+                                {font.label}
+                              </Button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex gap-1.5">
-                          {(
-                            [
-                              { id: "dark-pill", label: "Dark Pill" },
-                              { id: "yellow-hook", label: "Gold Hook" },
-                              { id: "white-shadow", label: "Clean White" },
-                            ] as const
-                          ).map((st) => (
-                            <Button
-                              key={st.id}
-                              type="button"
-                              size="sm"
-                              variant={textStyle === st.id ? "secondary" : "ghost"}
-                              onClick={() => setTextStyle(st.id)}
-                              className="h-7 px-2.5 text-xs"
-                            >
-                              {st.label}
-                            </Button>
-                          ))}
+
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-medium text-muted-foreground">Text Color &amp; Badge</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                { id: "dark-pill", label: "Dark Pill" },
+                                { id: "yellow-hook", label: "Gold Hook" },
+                                { id: "white-shadow", label: "Clean White" },
+                              ] as const
+                            ).map((st) => (
+                              <Button
+                                key={st.id}
+                                type="button"
+                                size="sm"
+                                variant={textStyle === st.id ? "secondary" : "ghost"}
+                                onClick={() => setTextStyle(st.id)}
+                                className="h-7 px-2.5 text-xs"
+                              >
+                                {st.label}
+                              </Button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     )}
