@@ -223,11 +223,9 @@ export function VideoActionRail({
   }
 
   async function shareToWhatsApp() {
-    window.open(
-      `https://wa.me{encodeURIComponent(`${title} — ${shareUrl}`)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
+    const base = "https://wa.me";
+    const query = encodeURIComponent(`${title} — ${shareUrl}`);
+    window.open(`${base}?text=${query}`, "_blank", "noopener,noreferrer");
   }
 
   async function nativeShare() {
