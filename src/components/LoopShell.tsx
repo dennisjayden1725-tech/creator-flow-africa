@@ -9,30 +9,45 @@ type LoopShellProps = {
   children: React.ReactNode;
 };
 
-function LoopLogoMark({ className = "size-10" }: { className?: string }) {
+function LoopLogoMark({ className = "size-12" }: { className?: string }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-label="Loop logo">
       <defs>
         <linearGradient id="loopGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#2563EB" />
-          <stop offset="55%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#F59E0B" />
+          <stop offset="0%" stopColor="#3B82F6" />
+          <stop offset="50%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#FBBF24" />
         </linearGradient>
         <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="0%" stopColor="#FDE047" />
           <stop offset="100%" stopColor="#F97316" />
         </linearGradient>
+        <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#1E3A8A" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#050811" stopOpacity="1" />
+        </radialGradient>
       </defs>
-      <rect width="512" height="512" rx="112" fill="#090D16" />
-      <path
-        d="M168 184c-48 0-84 32-84 72s36 72 84 72c38 0 66-24 88-54 22 30 50 54 88 54 48 0 84-32 84-72s-36-72-84-72c-38 0-66 24-88 54-22-30-50-54-88-54z"
+      <rect width="512" height="512" rx="116" fill="url(#bgGlow)" />
+      <rect
+        x="10"
+        y="10"
+        width="492"
+        height="492"
+        rx="108"
         fill="none"
         stroke="url(#loopGrad)"
-        strokeWidth="34"
+        strokeWidth="18"
+        strokeOpacity="0.45"
+      />
+      <path
+        d="M164 176c-54 0-92 36-92 80s38 80 92 80c42 0 72-26 92-58 20 32 50 58 92 58 54 0 92-36 92-80s-38-80-92-80c-42 0-72 26-92 58-20-32-50-58-92-58z"
+        fill="none"
+        stroke="url(#loopGrad)"
+        strokeWidth="48"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <polygon points="236,216 236,296 304,256" fill="url(#playGrad)" />
+      <polygon points="232,208 232,304 316,256" fill="url(#playGrad)" />
     </svg>
   );
 }
@@ -53,11 +68,15 @@ export function LoopShell({ children }: LoopShellProps) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-background px-5 py-6 lg:flex">
-        <Link to="/" className="group flex items-center gap-3 rounded-md px-2 py-1">
-          <LoopLogoMark className="size-10 shrink-0 rounded-xl" />
+        <Link to="/" className="group flex items-center gap-3.5 rounded-xl px-2 py-1.5 transition-transform hover:scale-[1.02]">
+          <LoopLogoMark className="size-12 shrink-0 rounded-2xl shadow-lg shadow-blue-500/25 ring-2 ring-blue-500/30" />
           <span>
-            <span className="block text-2xl font-extrabold leading-none">Loop</span>
-            <span className="mt-1 block text-xs text-muted-foreground">Create. Upload. Get paid.</span>
+            <span className="block bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-3xl font-black tracking-tight text-transparent leading-none">
+              Loop
+            </span>
+            <span className="mt-1.5 block text-xs font-semibold text-muted-foreground">
+              Create. Upload. Get paid.
+            </span>
           </span>
         </Link>
 
@@ -106,9 +125,11 @@ export function LoopShell({ children }: LoopShellProps) {
 
       <div className="min-h-screen lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-7">
-          <Link to="/" className="flex items-center gap-2 lg:hidden">
-            <LoopLogoMark className="size-8 shrink-0 rounded-lg" />
-            <span className="text-xl font-extrabold">Loop</span>
+          <Link to="/" className="flex items-center gap-2.5 lg:hidden">
+            <LoopLogoMark className="size-10 shrink-0 rounded-xl shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30" />
+            <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-2xl font-black tracking-tight text-transparent">
+              Loop
+            </span>
           </Link>
           <div className="hidden items-center gap-2 text-sm text-muted-foreground sm:flex">
             <Clapperboard className="size-4 text-primary" />
