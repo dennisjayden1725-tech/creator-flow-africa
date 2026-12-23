@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, CornerDownRight, Download, Heart, Link2, MessageCircle, Send, Share2, Trash2, X } from "lucide-react";
+import { Check, CornerDownRight, Download, Heart, Link2, MessageCircle, Send, Share2, SmilePlus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,15 @@ type VideoComment = {
   created_at: string;
 };
 
+type CommentReaction = {
+  id: string;
+  comment_id: string;
+  user_id: string;
+  emoji: string;
+};
+
 const QUICK_EMOJIS = ["😂", "❤️", "😭", "🔥", "😍", "👏", "🙌", "💯", "😮", "😢"];
+const REACTION_EMOJIS = ["❤️", "😂", "😭", "🔥", "😮"];
 
 function formatCount(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
@@ -226,6 +234,8 @@ export function VideoActionRail({
   const [count, setCount] = useState(likeCount);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<VideoComment[]>([]);
+  const [reactions, setReactions] = useState<CommentReaction[]>([]);
+  const [openPickerForId, setOpenPickerForId] = useState<string | null>(null);
   const [commentCount, setCommentCount] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [replyingTo, setReplyingTo] = useState<{ parentId: string; username: string } | null>(null);
@@ -264,11 +274,24 @@ export function VideoActionRail({
       .eq("video_id", videoId)
       .order("created_at", { ascending: true })
       .limit(100)
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         if (!active) return;
         const list = (data as VideoComment[] | null) ?? [];
         setComments(list);
         setCommentCount(list.length);
+
+        if (list.length > 0) {
+          const ids = list.map((c) => c.id);
+          const { data: reactionRows } = await supabase
+            .from("comment_reactions" as never)
+            .select("*")
+            .in("comment_id", ids);
+          if (active) {
+            setReactions((reactionRows as CommentReaction[] | null) ?? []);
+          }
+        } else {
+          setReactions([]);
+        }
         setLoadingComments(false);
       });
     return () => {
@@ -301,7 +324,6 @@ export function VideoActionRail({
     [videoId],
   );
 
-  // Separate top-level comments (newest first) and nested replies (oldest first)
   const { topLevelComments, repliesByParent } = useMemo(() => {
     const top: VideoComment[] = [];
     const byParent = new Map<string, VideoComment[]>();
@@ -337,6 +359,55 @@ export function VideoActionRail({
       toast.error("Could not save your like. Try again.");
     }
     likeBusyRef.current = false;
+  }
+
+  async function toggleCommentReaction(commentId: string, emoji: string) {
+    if (!user) {
+      toast.error("Sign in to react to comments.");
+      return;
+    }
+    setOpenPickerForId(null);
+    const existing = reactions.find(
+      (r) => r.comment_id === commentId && r.user_id === user.id && r.emoji === emoji,
+    );
+
+    if (existing) {
+      setReactions((prev) => prev.filter((r) => r.id !== existing.id));
+      const { error } = await supabase
+        .from("comment_reactions" as never)
+        .delete()
+        .eq("id", existing.id);
+      if (error) {
+        setReactions((prev) => [...prev, existing]);
+        toast.error("Could not remove reaction.");
+      }
+    } else {
+      const optimisticId = `temp-${Date.now()}-${Math.random()}`;
+      const optimistic: CommentReaction = {
+        id: optimisticId,
+        comment_id: commentId,
+        user_id: user.id,
+        emoji,
+      };
+      setReactions((prev) => [...prev, optimistic]);
+      const { data, error } = await supabase
+        .from("comment_reactions" as never)
+        .insert({
+          comment_id: commentId,
+          user_id: user.id,
+          emoji,
+        } as never)
+        .select("*")
+        .single();
+      if (error || !data) {
+        setReactions((prev) => prev.filter((r) => r.id !== optimisticId));
+        toast.error("Could not save reaction.");
+      } else {
+        setReactions((prev) =>
+          prev.map((r) => (r.id === optimisticId ? (data as CommentReaction) : r)),
+        );
+      }
+    }
   }
 
   function appendEmoji(emoji: string) {
@@ -468,6 +539,87 @@ export function VideoActionRail({
     }
   }
 
+  function renderReactionBar(commentId: string, parentForReply: string, targetUsername: string) {
+    const commentReacts = reactions.filter((r) => r.comment_id === commentId);
+    const heartReacts = commentReacts.filter((r) => r.emoji === "❤️");
+    const heartByMe = Boolean(user && heartReacts.some((r) => r.user_id === user.id));
+
+    // Group non-heart emoji reactions with counts
+    const emojiMap = new Map<string, { count: number; byMe: boolean }>();
+    for (const r of commentReacts) {
+      if (r.emoji === "❤️") continue;
+      const entry = emojiMap.get(r.emoji) ?? { count: 0, byMe: false };
+      entry.count += 1;
+      if (user && r.user_id === user.id) entry.byMe = true;
+      emojiMap.set(r.emoji, entry);
+    }
+
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void toggleCommentReaction(commentId, "❤️")}
+          className={`inline-flex items-center gap-1 text-[11px] font-semibold transition-colors ${
+            heartByMe ? "text-red-500" : "text-muted-foreground hover:text-red-500"
+          }`}
+          aria-label="Like comment"
+        >
+          <Heart className={`size-3 ${heartByMe ? "fill-current" : ""}`} />
+          {heartReacts.length > 0 && <span>{heartReacts.length}</span>}
+        </button>
+
+        {Array.from(emojiMap.entries()).map(([emoji, info]) => (
+          <button
+            key={emoji}
+            type="button"
+            onClick={() => void toggleCommentReaction(commentId, emoji)}
+            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition-colors ${
+              info.byMe
+                ? "border-primary/50 bg-primary/15 text-foreground"
+                : "border-border bg-muted/50 text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            <span>{emoji}</span>
+            <span>{info.count}</span>
+          </button>
+        ))}
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenPickerForId((prev) => (prev === commentId ? null : commentId))}
+            aria-label="React with emoji"
+            className="inline-flex items-center text-muted-foreground hover:text-foreground"
+          >
+            <SmilePlus className="size-3.5" />
+          </button>
+          {openPickerForId === commentId && (
+            <div className="absolute bottom-6 left-0 z-30 flex items-center gap-1 rounded-full border border-border bg-popover px-2 py-1 shadow-lg">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => void toggleCommentReaction(commentId, emoji)}
+                  className="rounded-full p-1 text-sm transition-transform hover:scale-125"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => startReply(parentForReply, targetUsername)}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+        >
+          <CornerDownRight className="size-3" /> Reply
+        </button>
+      </div>
+    );
+  }
+
   const buttonClass =
     layout === "overlay"
       ? "size-11 rounded-full border border-border bg-background/85 text-foreground backdrop-blur hover:bg-background"
@@ -534,13 +686,7 @@ export function VideoActionRail({
                           </span>
                         </p>
                         <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
-                        <button
-                          type="button"
-                          onClick={() => startReply(item.id, item.username)}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
-                        >
-                          <CornerDownRight className="size-3" /> Reply
-                        </button>
+                        {renderReactionBar(item.id, item.id, item.username)}
                       </div>
                       {user && user.id === item.user_id && (
                         <button
@@ -571,13 +717,7 @@ export function VideoActionRail({
                                 </span>
                               </p>
                               <p className="mt-0.5 break-words text-foreground/90">{reply.body}</p>
-                              <button
-                                type="button"
-                                onClick={() => startReply(item.id, reply.username)}
-                                className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
-                              >
-                                <CornerDownRight className="size-3" /> Reply
-                              </button>
+                              {renderReactionBar(reply.id, item.id, reply.username)}
                             </div>
                             {user && user.id === reply.user_id && (
                               <button
