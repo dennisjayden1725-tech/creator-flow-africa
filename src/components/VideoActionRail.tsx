@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, Download, Heart, Link2, MessageCircle, Send, Share2, Trash2 } from "lucide-react";
+import { Check, CornerDownRight, Download, Heart, Link2, MessageCircle, Send, Share2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ type VideoComment = {
   user_id: string;
   username: string;
   body: string;
+  parent_id: string | null;
   created_at: string;
 };
 
@@ -227,6 +228,7 @@ export function VideoActionRail({
   const [comments, setComments] = useState<VideoComment[]>([]);
   const [commentCount, setCommentCount] = useState(0);
   const [commentText, setCommentText] = useState("");
+  const [replyingTo, setReplyingTo] = useState<{ parentId: string; username: string } | null>(null);
   const [loadingComments, setLoadingComments] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -260,8 +262,8 @@ export function VideoActionRail({
       .from("video_comments" as never)
       .select("*")
       .eq("video_id", videoId)
-      .order("created_at", { ascending: false })
-      .limit(50)
+      .order("created_at", { ascending: true })
+      .limit(100)
       .then(({ data }) => {
         if (!active) return;
         const list = (data as VideoComment[] | null) ?? [];
@@ -299,6 +301,23 @@ export function VideoActionRail({
     [videoId],
   );
 
+  // Separate top-level comments (newest first) and nested replies (oldest first)
+  const { topLevelComments, repliesByParent } = useMemo(() => {
+    const top: VideoComment[] = [];
+    const byParent = new Map<string, VideoComment[]>();
+    for (const item of comments) {
+      if (!item.parent_id) {
+        top.push(item);
+      } else {
+        const list = byParent.get(item.parent_id) ?? [];
+        list.push(item);
+        byParent.set(item.parent_id, list);
+      }
+    }
+    top.reverse();
+    return { topLevelComments: top, repliesByParent: byParent };
+  }, [comments]);
+
   async function toggleLike() {
     if (likeBusyRef.current) return;
     if (!user) {
@@ -329,6 +348,16 @@ export function VideoActionRail({
     commentInputRef.current?.focus();
   }
 
+  function startReply(parentCommentId: string, targetUsername: string) {
+    if (!user) {
+      toast.error("Sign in to reply to comments.");
+      return;
+    }
+    setReplyingTo({ parentId: parentCommentId, username: targetUsername });
+    setCommentText((prev) => (prev.trim() ? prev : `@${targetUsername} `));
+    setTimeout(() => commentInputRef.current?.focus(), 0);
+  }
+
   async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = commentText.trim();
@@ -354,6 +383,7 @@ export function VideoActionRail({
         user_id: user.id,
         username,
         body: trimmed,
+        parent_id: replyingTo ? replyingTo.parentId : null,
       } as never)
       .select("*")
       .single();
@@ -363,9 +393,10 @@ export function VideoActionRail({
       toast.error(error?.message || "Could not post comment. Try again.");
       return;
     }
-    setComments((prev) => [data as VideoComment, ...prev]);
+    setComments((prev) => [...prev, data as VideoComment]);
     setCommentCount((c) => c + 1);
     setCommentText("");
+    setReplyingTo(null);
   }
 
   async function deleteComment(commentId: string) {
@@ -377,8 +408,11 @@ export function VideoActionRail({
       toast.error("Could not delete comment.");
       return;
     }
-    setComments((prev) => prev.filter((item) => item.id !== commentId));
-    setCommentCount((c) => Math.max(0, c - 1));
+    setComments((prev) => {
+      const next = prev.filter((item) => item.id !== commentId && item.parent_id !== commentId);
+      setCommentCount(next.length);
+      return next;
+    });
   }
 
   async function copyLink() {
@@ -474,41 +508,117 @@ export function VideoActionRail({
             <p className="text-sm font-bold">Comments ({commentCount})</p>
           </div>
 
-          <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
+          <div className="max-h-64 space-y-3.5 overflow-y-auto pr-1">
             {loadingComments ? (
               <p className="py-6 text-center text-xs text-muted-foreground">Loading comments...</p>
-            ) : comments.length === 0 ? (
+            ) : topLevelComments.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
                 No comments yet. Start the conversation!
               </p>
             ) : (
-              comments.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-2 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">
-                      @{item.username}{" "}
-                      <span className="font-normal text-muted-foreground">
-                        · {formatTimeAgo(item.created_at)}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
+              topLevelComments.map((item) => {
+                const replies = repliesByParent.get(item.id) ?? [];
+                return (
+                  <div key={item.id} className="space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">
+                          @{item.username}{" "}
+                          {item.username === creatorUsername && (
+                            <span className="ml-1 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                              Creator
+                            </span>
+                          )}
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            · {formatTimeAgo(item.created_at)}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 break-words text-foreground/90">{item.body}</p>
+                        <button
+                          type="button"
+                          onClick={() => startReply(item.id, item.username)}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+                        >
+                          <CornerDownRight className="size-3" /> Reply
+                        </button>
+                      </div>
+                      {user && user.id === item.user_id && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteComment(item.id)}
+                          aria-label="Delete comment"
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {replies.length > 0 && (
+                      <div className="ml-4 space-y-2 border-l-2 border-border pl-3">
+                        {replies.map((reply) => (
+                          <div key={reply.id} className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold">
+                                @{reply.username}{" "}
+                                {reply.username === creatorUsername && (
+                                  <span className="ml-1 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                                    Creator
+                                  </span>
+                                )}
+                                <span className="ml-1 font-normal text-muted-foreground">
+                                  · {formatTimeAgo(reply.created_at)}
+                                </span>
+                              </p>
+                              <p className="mt-0.5 break-words text-foreground/90">{reply.body}</p>
+                              <button
+                                type="button"
+                                onClick={() => startReply(item.id, reply.username)}
+                                className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+                              >
+                                <CornerDownRight className="size-3" /> Reply
+                              </button>
+                            </div>
+                            {user && user.id === reply.user_id && (
+                              <button
+                                type="button"
+                                onClick={() => void deleteComment(reply.id)}
+                                aria-label="Delete reply"
+                                className="text-muted-foreground hover:text-destructive"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  {user && user.id === item.user_id && (
-                    <button
-                      type="button"
-                      onClick={() => void deleteComment(item.id)}
-                      aria-label="Delete comment"
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
           <div className="mt-3 border-t border-border pt-2">
+            {replyingTo && (
+              <div className="mb-1.5 flex items-center justify-between rounded-md bg-muted px-2 py-1 text-[11px]">
+                <span className="truncate text-muted-foreground">
+                  Replying to <strong className="text-foreground">@{replyingTo.username}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(null);
+                    setCommentText("");
+                  }}
+                  aria-label="Cancel reply"
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+
             <div className="mb-2 flex items-center justify-between gap-1 overflow-x-auto pb-1">
               {QUICK_EMOJIS.map((emoji) => (
                 <button
@@ -526,7 +636,13 @@ export function VideoActionRail({
             <form onSubmit={submitComment} className="flex items-center gap-2">
               <Input
                 ref={commentInputRef}
-                placeholder={user ? "Add a comment..." : "Sign in to comment"}
+                placeholder={
+                  !user
+                    ? "Sign in to comment"
+                    : replyingTo
+                      ? `Reply to @${replyingTo.username}...`
+                      : "Add a comment..."
+                }
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 disabled={!user || postingComment}
