@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Clapperboard, Compass, LogOut, Play, Search, Upload, UserRound, Wallet, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -110,7 +110,6 @@ function CreatorSearchBar() {
     };
   }, [query]);
 
-  // Group unique creators from matching results
   const matchingCreators = Array.from(
     results.reduce((map, item) => {
       if (!map.has(item.creator_username)) {
@@ -221,9 +220,24 @@ function CreatorSearchBar() {
 
 export function LoopShell({ children }: LoopShellProps) {
   const { user } = useLoopAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   async function signOut() {
     await supabase.auth.signOut();
+  }
+
+  function handleLogoClick(event: React.MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    if (location.pathname === "/") {
+      const feedScroller = document.querySelector(".snap-y");
+      if (feedScroller) {
+        feedScroller.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      void navigate({ to: "/" });
+    }
   }
 
   const navigation = [
@@ -235,7 +249,11 @@ export function LoopShell({ children }: LoopShellProps) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-background px-5 py-6 lg:flex">
-        <Link to="/" className="group flex items-center gap-3.5 rounded-xl px-2 py-1.5 transition-transform hover:scale-[1.02]">
+        <Link
+          to="/"
+          onClick={handleLogoClick}
+          className="group flex items-center gap-3.5 rounded-xl px-2 py-1.5 transition-transform hover:scale-[1.02]"
+        >
           <LoopLogoMark className="size-12 shrink-0 rounded-2xl shadow-lg shadow-blue-500/25 ring-2 ring-blue-500/30" />
           <span>
             <span className="block bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-3xl font-black tracking-tight text-transparent leading-none">
@@ -292,7 +310,7 @@ export function LoopShell({ children }: LoopShellProps) {
 
       <div className="min-h-screen lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 backdrop-blur-md sm:px-7">
-          <Link to="/" className="flex shrink-0 items-center gap-2 lg:hidden">
+          <Link to="/" onClick={handleLogoClick} className="flex shrink-0 items-center gap-2 lg:hidden">
             <LoopLogoMark className="size-9 shrink-0 rounded-xl shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30" />
             <span className="hidden bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-xl font-black tracking-tight text-transparent xs:inline sm:inline">
               Loop
