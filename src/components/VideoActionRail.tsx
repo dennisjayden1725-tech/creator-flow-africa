@@ -27,7 +27,7 @@ type VideoComment = {
   user_id: string;
   username: string;
   body: string;
-  parent_id: string | null;
+  parent_id?: string | null;
   created_at: string;
 };
 
@@ -268,32 +268,46 @@ export function VideoActionRail({
     if (!commentsOpen) return;
     let active = true;
     setLoadingComments(true);
-    void supabase
-      .from("video_comments" as never)
-      .select("*")
-      .eq("video_id", videoId)
-      .order("created_at", { ascending: true })
-      .limit(100)
-      .then(async ({ data }) => {
+
+    async function fetchThread() {
+      try {
+        const { data, error } = await supabase
+          .from("video_comments" as never)
+          .select("*")
+          .eq("video_id", videoId)
+          .order("created_at", { ascending: true })
+          .limit(100);
+
         if (!active) return;
+        if (error) {
+          setComments([]);
+          return;
+        }
+
         const list = (data as VideoComment[] | null) ?? [];
         setComments(list);
         setCommentCount(list.length);
 
         if (list.length > 0) {
           const ids = list.map((c) => c.id);
-          const { data: reactionRows } = await supabase
+          const { data: reactionRows, error: reactError } = await supabase
             .from("comment_reactions" as never)
             .select("*")
             .in("comment_id", ids);
-          if (active) {
+          if (active && !reactError) {
             setReactions((reactionRows as CommentReaction[] | null) ?? []);
           }
         } else {
           setReactions([]);
         }
-        setLoadingComments(false);
-      });
+      } catch {
+        // Ignore reaction table errors if not yet created
+      } finally {
+        if (active) setLoadingComments(false);
+      }
+    }
+
+    void fetchThread();
     return () => {
       active = false;
     };
@@ -379,7 +393,7 @@ export function VideoActionRail({
         .eq("id", existing.id);
       if (error) {
         setReactions((prev) => [...prev, existing]);
-        toast.error("Could not remove reaction.");
+        toast.error("Run the comment_reactions SQL in Supabase first.");
       }
     } else {
       const optimisticId = `temp-${Date.now()}-${Math.random()}`;
@@ -401,7 +415,7 @@ export function VideoActionRail({
         .single();
       if (error || !data) {
         setReactions((prev) => prev.filter((r) => r.id !== optimisticId));
-        toast.error("Could not save reaction.");
+        toast.error("Run the comment_reactions SQL in Supabase first.");
       } else {
         setReactions((prev) =>
           prev.map((r) => (r.id === optimisticId ? (data as CommentReaction) : r)),
@@ -447,15 +461,19 @@ export function VideoActionRail({
     const fallbackName = user.email ? user.email.split("@")[0] : "creator";
     const username = (profile?.username || fallbackName).replace(/^@+/, "");
 
+    const payload: Record<string, unknown> = {
+      video_id: videoId,
+      user_id: user.id,
+      username,
+      body: trimmed,
+    };
+    if (replyingTo) {
+      payload.parent_id = replyingTo.parentId;
+    }
+
     const { data, error } = await supabase
       .from("video_comments" as never)
-      .insert({
-        video_id: videoId,
-        user_id: user.id,
-        username,
-        body: trimmed,
-        parent_id: replyingTo ? replyingTo.parentId : null,
-      } as never)
+      .insert(payload as never)
       .select("*")
       .single();
 
@@ -544,7 +562,6 @@ export function VideoActionRail({
     const heartReacts = commentReacts.filter((r) => r.emoji === "❤️");
     const heartByMe = Boolean(user && heartReacts.some((r) => r.user_id === user.id));
 
-    // Group non-heart emoji reactions with counts
     const emojiMap = new Map<string, { count: number; byMe: boolean }>();
     for (const r of commentReacts) {
       if (r.emoji === "❤️") continue;
