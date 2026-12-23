@@ -162,6 +162,7 @@ function FeedPreviewCard({
           videoId={video.id}
           playbackUrl={video.playback_url}
           title={video.title}
+          creatorUsername={video.creator_username}
           likeCount={row.like_count ?? 0}
         />
       </div>
