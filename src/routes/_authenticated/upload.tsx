@@ -395,7 +395,7 @@ async function renderEditedVideoFile(
   const baseName = file.name.replace(/\.[^.]+$/, "");
   return {
     file: new File([processedBlob], `${baseName}.mp4`, { type: "video/mp4" }),
-    finalDurationSeconds: trimmedDuration,
+    finalDurationSeconds: Math.max(1, Math.round(trimmedDuration)),
   };
 }
 
@@ -586,11 +586,12 @@ function UploadPage() {
         return;
       }
       if (previewUrl) URL.revokeObjectURL(previewUrl);
+      const wholeDur = Math.max(1, Math.round(dur));
       setPreviewUrl(nextUrl);
-      setRawDuration(dur);
-      setReadyDuration(dur);
+      setRawDuration(wholeDur);
+      setReadyDuration(wholeDur);
       setTrimStart(0);
-      setTrimEnd(Math.floor(dur));
+      setTrimEnd(wholeDur);
       setCropRatio("original");
       setCropFocusX(50);
       setCropFocusY(50);
@@ -699,38 +700,49 @@ function UploadPage() {
       toast.success(msg);
     } catch (err) {
       setStage("idle");
-      setError(
+      const errText =
         err instanceof Error
           ? err.message
-          : "Could not apply edits on this browser. Try uploading without edits.",
-      );
+          : "Could not apply edits on this browser. Try uploading without edits.";
+      setError(errText);
+      toast.error(errText);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
   async function publishVideoNow() {
     setError(null);
     if (!user) {
-      setError("Sign in to publish your video.");
+      const msg = "Sign in to publish your video.";
+      setError(msg);
+      toast.error(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     if (!rawFile || !readyFile) {
-      setError("Choose a video file first.");
+      const msg = "Choose a video file first.";
+      setError(msg);
+      toast.error(msg);
       return;
     }
     if (!title.trim()) {
-      setError("Please type a Video title in the box above before clicking Publish.");
-      toast.error("Add a video title first.");
+      const msg = "Please type a Video title in the box above before clicking Publish.";
+      setError(msg);
+      toast.error(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
-      setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
+      const msg = `You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`;
+      setError(msg);
+      toast.error(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
     let fileToUpload = readyFile;
-    let durationToUpload = readyDuration;
+    let durationToUpload = Math.max(1, Math.round(readyDuration));
 
-    // If user customized video or file > 25 MB and hasn't clicked "Apply edits" yet, render automatically now
     if (!editsApplied && (rawFile.size > MAX_VIDEO_BYTES || hasCustomEdits)) {
       setStage("processing");
       setProgress(0);
@@ -753,31 +765,35 @@ function UploadPage() {
           (pct) => setProgress(pct),
         );
         fileToUpload = processed.file;
-        durationToUpload = processed.finalDurationSeconds;
+        durationToUpload = Math.max(1, Math.round(processed.finalDurationSeconds));
         setReadyFile(fileToUpload);
         setReadyDuration(durationToUpload);
         setEditsApplied(true);
       } catch (processError) {
-        setError(
+        const msg =
           processError instanceof Error
             ? processError.message
-            : "Could not process video. Try uploading an MP4 under 25 MB.",
-        );
+            : "Could not process video. Try uploading an MP4 under 25 MB.";
+        setError(msg);
+        toast.error(msg);
         setStage("idle");
+        window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
     }
 
     const failure = validateUpload(fileToUpload.size, durationToUpload, uploadsToday);
     if (failure) {
-      if (failure === "file-too-large") {
-        setError(`Processed video is still ${formatBytes(fileToUpload.size)} (max 25 MB). Try trimming it slightly shorter.`);
-      } else if (failure === "duration-too-short") {
-        setError("Could not read a valid duration for this video.");
-      } else {
-        setError(`You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`);
-      }
+      const msg =
+        failure === "file-too-large"
+          ? `Processed video is still ${formatBytes(fileToUpload.size)} (max 25 MB). Try trimming it slightly shorter.`
+          : failure === "duration-too-short"
+            ? "Could not read a valid duration for this video."
+            : `You can upload at most ${MAX_UPLOADS_PER_24_HOURS} videos every 24 hours.`;
+      setError(msg);
+      toast.error(msg);
       setStage("idle");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -788,17 +804,19 @@ function UploadPage() {
     try {
       prepareResult = await prepareR2Upload({
         title: title.trim(),
-        durationSeconds: durationToUpload,
-        fileSizeBytes: fileToUpload.size,
+        durationSeconds: Math.max(1, Math.round(durationToUpload)),
+        fileSizeBytes: Math.round(fileToUpload.size),
         mimeType: "video/mp4",
       });
     } catch (prepareError) {
-      setError(
+      const msg =
         prepareError instanceof Error
           ? prepareError.message
-          : "Upload could not be prepared. Check your connection and try again.",
-      );
+          : "Upload could not be prepared. Check your connection and try again.";
+      setError(msg);
+      toast.error(msg);
       setStage("idle");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -818,12 +836,14 @@ function UploadPage() {
         throw new Error(`Storage upload failed (${putResponse.status}). Check your R2 CORS settings.`);
       }
     } catch (uploadError) {
-      setError(
+      const msg =
         uploadError instanceof Error
           ? uploadError.message
-          : "Could not upload video file to storage.",
-      );
+          : "Could not upload video file to storage.";
+      setError(msg);
+      toast.error(msg);
       setStage("idle");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -833,12 +853,14 @@ function UploadPage() {
     try {
       await finalizeR2Upload(prepareResult.videoId);
     } catch (finalizeError) {
-      setError(
+      const msg =
         finalizeError instanceof Error
           ? finalizeError.message
-          : "Could not publish video.",
-      );
+          : "Could not publish video.";
+      setError(msg);
+      toast.error(msg);
       setStage("idle");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
