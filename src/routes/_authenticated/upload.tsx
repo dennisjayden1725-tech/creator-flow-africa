@@ -11,6 +11,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertCircle,
   BadgeCheck,
+  Check,
   CheckCircle2,
   Crop,
   Info,
@@ -107,11 +108,11 @@ type VideoEditOptions = {
   trimStart: number;
   trimEnd: number;
   cropRatio: CropRatio;
-  cropFocusX: number; // 0..100 (50 = center)
-  cropFocusY: number; // 0..100 (50 = center)
+  cropFocusX: number;
+  cropFocusY: number;
   overlayText: string;
-  textX: number; // 12..88
-  textY: number; // 10..88
+  textX: number;
+  textY: number;
   textStyle: TextStyle;
   textFont: TextFontId;
 };
@@ -212,27 +213,18 @@ function drawOverlayTextOnCanvas(
   ctx.restore();
 }
 
-async function processVideoIfNeeded(
+async function renderEditedVideoFile(
   file: File,
   rawDurationSeconds: number,
   options: VideoEditOptions,
   onProgress: (pct: number) => void,
 ): Promise<{ file: File; finalDurationSeconds: number }> {
-  const hasTrim = options.trimStart > 0.2 || options.trimEnd < rawDurationSeconds - 0.2;
-  const hasCrop = options.cropRatio !== "original";
-  const hasText = options.overlayText.trim().length > 0;
-  const needsCompression = file.size > MAX_VIDEO_BYTES;
   const trimmedDuration = Math.max(1, options.trimEnd - options.trimStart);
-
-  if (!hasTrim && !hasCrop && !hasText && !needsCompression) {
-    return { file, finalDurationSeconds: rawDurationSeconds };
-  }
 
   const objectUrl = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.src = objectUrl;
   video.playsInline = true;
-  // Must stay muted so browser autoplay policy never blocks programmatic play()
   video.muted = true;
   video.preload = "auto";
 
@@ -285,7 +277,7 @@ async function processVideoIfNeeded(
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     URL.revokeObjectURL(objectUrl);
-    throw new Error("Your browser does not support video editing/compression. Please upload an MP4 under 25 MB.");
+    throw new Error("Your browser does not support video editing. Please upload an MP4 under 25 MB.");
   }
 
   const targetTotalBits = 21.5 * 1024 * 1024 * 8;
@@ -295,7 +287,6 @@ async function processVideoIfNeeded(
 
   const canvasStream = canvas.captureStream(30);
 
-  // Capture audio if browser exposes captureStream on HTMLVideoElement
   try {
     const vidWithCapture = video as HTMLVideoElement & {
       captureStream?: () => MediaStream;
@@ -342,7 +333,6 @@ async function processVideoIfNeeded(
     });
   }
 
-  // Paint initial frame immediately so canvas is never blank
   ctx.drawImage(video, sx, sy, sW, sH, 0, 0, width, height);
   drawOverlayTextOnCanvas(ctx, width, height, options);
 
@@ -382,7 +372,7 @@ async function processVideoIfNeeded(
     };
     recorder.onerror = () => {
       cancelAnimationFrame(rafId);
-      reject(new Error("Video processing failed on this browser. Try uploading without edits or use a smaller MP4."));
+      reject(new Error("Video rendering failed on this browser."));
     };
 
     video.onended = () => stopRecording();
@@ -464,9 +454,11 @@ async function finalizeR2Upload(videoId: string): Promise<void> {
 function UploadPage() {
   const { user } = useLoopAuth();
   const [title, setTitle] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [rawFile, setRawFile] = useState<File | null>(null);
+  const [readyFile, setReadyFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [rawDuration, setRawDuration] = useState(0);
+  const [readyDuration, setReadyDuration] = useState(0);
   const [uploadsToday, setUploadsToday] = useState(0);
   const [stage, setStage] = useState<UploadStage>("idle");
   const [progress, setProgress] = useState(0);
@@ -475,6 +467,8 @@ function UploadPage() {
 
   // Optional Creator Studio Editor state
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editsApplied, setEditsApplied] = useState(false);
+  const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
   const [cropRatio, setCropRatio] = useState<CropRatio>("original");
@@ -508,10 +502,9 @@ function UploadPage() {
     };
   }, [previewUrl]);
 
-  // Keep preview video playing strictly inside [trimStart, trimEnd] so user sees exact cut points live
   useEffect(() => {
     const vid = previewVideoRef.current;
-    if (!vid || !editorOpen) return;
+    if (!vid || !editorOpen || editsApplied) return;
 
     const handleTimeUpdate = () => {
       if (vid.currentTime < trimStart) {
@@ -523,13 +516,15 @@ function UploadPage() {
 
     vid.addEventListener("timeupdate", handleTimeUpdate);
     return () => vid.removeEventListener("timeupdate", handleTimeUpdate);
-  }, [editorOpen, trimEnd, trimStart]);
+  }, [editorOpen, editsApplied, trimEnd, trimStart]);
 
   const resetVideo = useCallback(() => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setFile(null);
+    setRawFile(null);
+    setReadyFile(null);
     setPreviewUrl(null);
-    setDurationSeconds(0);
+    setRawDuration(0);
+    setReadyDuration(0);
     setTrimStart(0);
     setTrimEnd(0);
     setCropRatio("original");
@@ -540,16 +535,29 @@ function UploadPage() {
     setTextY(20);
     setTextFont("classic");
     setEditorOpen(false);
+    setEditsApplied(false);
+    setEditSuccessMsg(null);
     setStage("idle");
     setProgress(0);
     setError(null);
   }, [previewUrl]);
+
+  function markEditsDirty() {
+    if (editsApplied) {
+      setEditsApplied(false);
+      setEditSuccessMsg(null);
+      setReadyFile(rawFile);
+      setReadyDuration(rawDuration);
+    }
+  }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setError(null);
     setProgress(0);
     setStage("idle");
     setPublishedVideoId(null);
+    setEditsApplied(false);
+    setEditSuccessMsg(null);
     const selected = event.target.files?.[0];
     if (!selected) {
       resetVideo();
@@ -560,7 +568,8 @@ function UploadPage() {
       ACCEPTED_EXTENSIONS.some((ext) => selected.name.toLowerCase().endsWith(ext));
     if (!typeOk) {
       setError("Only MP4 or MOV video files are allowed.");
-      setFile(null);
+      setRawFile(null);
+      setReadyFile(null);
       return;
     }
     const nextUrl = URL.createObjectURL(selected);
@@ -572,12 +581,14 @@ function UploadPage() {
       if (!Number.isFinite(dur) || dur <= 0) {
         URL.revokeObjectURL(nextUrl);
         setError("Could not read this video's duration. Try another file.");
-        setFile(null);
+        setRawFile(null);
+        setReadyFile(null);
         return;
       }
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(nextUrl);
-      setDurationSeconds(dur);
+      setRawDuration(dur);
+      setReadyDuration(dur);
       setTrimStart(0);
       setTrimEnd(Math.floor(dur));
       setCropRatio("original");
@@ -586,7 +597,8 @@ function UploadPage() {
       setOverlayText("");
       setTextX(50);
       setTextY(20);
-      setFile(selected);
+      setRawFile(selected);
+      setReadyFile(selected);
       if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
         setError(`You have already uploaded ${MAX_UPLOADS_PER_24_HOURS} videos in the last 24 hours.`);
       }
@@ -594,7 +606,8 @@ function UploadPage() {
     probe.onerror = () => {
       URL.revokeObjectURL(nextUrl);
       setError("This file could not be read as a video. Try another file.");
-      setFile(null);
+      setRawFile(null);
+      setReadyFile(null);
     };
     probe.src = nextUrl;
   }
@@ -607,6 +620,7 @@ function UploadPage() {
     const pctY = ((clientY - rect.top) / rect.height) * 100;
     setTextX(Math.max(12, Math.min(88, Math.round(pctX))));
     setTextY(Math.max(10, Math.min(88, Math.round(pctY))));
+    markEditsDirty();
   }
 
   function handleTextPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -630,21 +644,82 @@ function UploadPage() {
     }
   }
 
-  const effectiveDuration = Math.max(1, trimEnd > trimStart ? trimEnd - trimStart : durationSeconds);
+  const effectiveDuration = editsApplied
+    ? readyDuration
+    : Math.max(1, trimEnd > trimStart ? trimEnd - trimStart : rawDuration);
+
   const hasCustomEdits =
     trimStart > 0.2 ||
-    (durationSeconds > 0 && trimEnd < durationSeconds - 0.2) ||
+    (rawDuration > 0 && trimEnd < rawDuration - 0.2) ||
     cropRatio !== "original" ||
     overlayText.trim().length > 0;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function applyEditsNow() {
+    if (!rawFile) return;
+    setError(null);
+    setEditSuccessMsg(null);
+    setStage("processing");
+    setProgress(0);
+
+    try {
+      const processed = await renderEditedVideoFile(
+        rawFile,
+        rawDuration,
+        {
+          trimStart,
+          trimEnd: trimEnd > trimStart ? trimEnd : rawDuration,
+          cropRatio,
+          cropFocusX,
+          cropFocusY,
+          overlayText,
+          textX,
+          textY,
+          textStyle,
+          textFont,
+        },
+        (pct) => setProgress(pct),
+      );
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      const renderedUrl = URL.createObjectURL(processed.file);
+      setPreviewUrl(renderedUrl);
+      setReadyFile(processed.file);
+      setReadyDuration(processed.finalDurationSeconds);
+      setEditsApplied(true);
+      setStage("idle");
+      setProgress(100);
+
+      const appliedParts: string[] = [];
+      if (cropRatio !== "original") appliedParts.push(`${cropRatio} crop`);
+      if (trimStart > 0.2 || trimEnd < rawDuration - 0.2) appliedParts.push("trim");
+      if (overlayText.trim()) appliedParts.push("text overlay");
+      const summary = appliedParts.length > 0 ? appliedParts.join(", ") : "HD optimization";
+
+      const msg = `Editing (${summary}) successful! Your video is ready to publish.`;
+      setEditSuccessMsg(msg);
+      toast.success(msg);
+    } catch (err) {
+      setStage("idle");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not apply edits on this browser. Try uploading without edits.",
+      );
+    }
+  }
+
+  async function publishVideoNow() {
+    setError(null);
     if (!user) {
       setError("Sign in to publish your video.");
       return;
     }
-    if (!file || !title.trim()) {
-      setError("Add a title and pick a video file first.");
+    if (!rawFile || !readyFile) {
+      setError("Choose a video file first.");
+      return;
+    }
+    if (!title.trim()) {
+      setError("Please type a Video title in the box above before clicking Publish.");
+      toast.error("Add a video title first.");
       return;
     }
     if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
@@ -652,20 +727,20 @@ function UploadPage() {
       return;
     }
 
-    setError(null);
-    let uploadFile = file;
-    let finalDuration = durationSeconds;
+    let fileToUpload = readyFile;
+    let durationToUpload = readyDuration;
 
-    if (file.size > MAX_VIDEO_BYTES || hasCustomEdits) {
+    // If user customized video or file > 25 MB and hasn't clicked "Apply edits" yet, render automatically now
+    if (!editsApplied && (rawFile.size > MAX_VIDEO_BYTES || hasCustomEdits)) {
       setStage("processing");
       setProgress(0);
       try {
-        const processed = await processVideoIfNeeded(
-          file,
-          durationSeconds,
+        const processed = await renderEditedVideoFile(
+          rawFile,
+          rawDuration,
           {
             trimStart,
-            trimEnd: trimEnd > trimStart ? trimEnd : durationSeconds,
+            trimEnd: trimEnd > trimStart ? trimEnd : rawDuration,
             cropRatio,
             cropFocusX,
             cropFocusY,
@@ -677,23 +752,26 @@ function UploadPage() {
           },
           (pct) => setProgress(pct),
         );
-        uploadFile = processed.file;
-        finalDuration = processed.finalDurationSeconds;
+        fileToUpload = processed.file;
+        durationToUpload = processed.finalDurationSeconds;
+        setReadyFile(fileToUpload);
+        setReadyDuration(durationToUpload);
+        setEditsApplied(true);
       } catch (processError) {
         setError(
           processError instanceof Error
             ? processError.message
-            : "Could not process video. Try uploading without edits or use an MP4 under 25 MB.",
+            : "Could not process video. Try uploading an MP4 under 25 MB.",
         );
         setStage("idle");
         return;
       }
     }
 
-    const failure = validateUpload(uploadFile.size, finalDuration, uploadsToday);
+    const failure = validateUpload(fileToUpload.size, durationToUpload, uploadsToday);
     if (failure) {
       if (failure === "file-too-large") {
-        setError(`Processed video is still ${formatBytes(uploadFile.size)} (max 25 MB). Try trimming it slightly shorter.`);
+        setError(`Processed video is still ${formatBytes(fileToUpload.size)} (max 25 MB). Try trimming it slightly shorter.`);
       } else if (failure === "duration-too-short") {
         setError("Could not read a valid duration for this video.");
       } else {
@@ -710,8 +788,8 @@ function UploadPage() {
     try {
       prepareResult = await prepareR2Upload({
         title: title.trim(),
-        durationSeconds: finalDuration,
-        fileSizeBytes: uploadFile.size,
+        durationSeconds: durationToUpload,
+        fileSizeBytes: fileToUpload.size,
         mimeType: "video/mp4",
       });
     } catch (prepareError) {
@@ -725,7 +803,7 @@ function UploadPage() {
     }
 
     setStage("uploading");
-    setProgress(45);
+    setProgress(50);
 
     try {
       const putResponse = await fetch(prepareResult.uploadUrl, {
@@ -733,7 +811,7 @@ function UploadPage() {
         headers: {
           "Content-Type": "video/mp4",
         },
-        body: uploadFile,
+        body: fileToUpload,
       });
 
       if (!putResponse.ok) {
@@ -771,10 +849,15 @@ function UploadPage() {
     toast.success("Video published! It is now live on Loop.");
   }
 
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void publishVideoNow();
+  }
+
   const isBusy = stage === "processing" || stage === "preparing" || stage === "uploading" || stage === "finalizing";
-  const willAutoCompress = Boolean(file && file.size > MAX_VIDEO_BYTES);
-  const isShortVideo = Boolean(file && effectiveDuration > 0 && effectiveDuration < MIN_VIDEO_DURATION_SECONDS);
-  const isMonetizedEligible = Boolean(file && effectiveDuration >= MIN_VIDEO_DURATION_SECONDS);
+  const willAutoCompress = Boolean(readyFile && readyFile.size > MAX_VIDEO_BYTES && !editsApplied);
+  const isShortVideo = Boolean(rawFile && effectiveDuration > 0 && effectiveDuration < MIN_VIDEO_DURATION_SECONDS);
+  const isMonetizedEligible = Boolean(rawFile && effectiveDuration >= MIN_VIDEO_DURATION_SECONDS);
   const activeFont = FONT_OPTIONS.find((f) => f.id === textFont) ?? FONT_OPTIONS[0]!;
 
   return (
@@ -799,8 +882,16 @@ function UploadPage() {
       {error && (
         <Alert variant="destructive" className="mb-6">
           <AlertCircle className="h-4 w-4" />
-          <AlertTitle>Upload blocked</AlertTitle>
+          <AlertTitle>Notice</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {editSuccessMsg && !error && stage !== "done" && (
+        <Alert className="mb-6 border-emerald-500/50 bg-emerald-500/10 text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          <AlertTitle className="text-emerald-300">Editing successful</AlertTitle>
+          <AlertDescription className="text-emerald-200/90">{editSuccessMsg}</AlertDescription>
         </Alert>
       )}
 
@@ -836,9 +927,9 @@ function UploadPage() {
           </div>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-6 rounded-xl border border-border bg-card p-6">
+        <form onSubmit={handleFormSubmit} className="space-y-6 rounded-xl border border-border bg-card p-6">
           <div className="space-y-2">
-            <Label htmlFor="video-title">Video title</Label>
+            <Label htmlFor="video-title">Video title *</Label>
             <Input
               id="video-title"
               placeholder="Give your video a catchy title"
@@ -850,7 +941,7 @@ function UploadPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="video-file">Video file</Label>
+            <Label htmlFor="video-file">Video file *</Label>
             <Input
               id="video-file"
               type="file"
@@ -858,10 +949,10 @@ function UploadPage() {
               onChange={handleFileChange}
               disabled={isBusy}
             />
-            {file && (
+            {readyFile && (
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
                 <span>
-                  {file.name} · {formatBytes(file.size)} · {durationToText(effectiveDuration)}
+                  {readyFile.name} · {formatBytes(readyFile.size)} · {durationToText(effectiveDuration)}
                 </span>
                 {isMonetizedEligible ? (
                   <Badge className="gap-1">
@@ -870,12 +961,17 @@ function UploadPage() {
                 ) : (
                   <Badge variant="secondary">Standard (non-monetized)</Badge>
                 )}
+                {editsApplied && (
+                  <Badge variant="outline" className="border-emerald-500/50 text-emerald-400">
+                    Edits applied
+                  </Badge>
+                )}
                 {willAutoCompress && <span>· Will auto-compress in HD</span>}
               </div>
             )}
           </div>
 
-          {file && previewUrl && (
+          {rawFile && previewUrl && (
             <div className="space-y-4 rounded-xl border border-border bg-muted/30 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold">
@@ -900,9 +996,9 @@ function UploadPage() {
                     <div
                       ref={previewBoxRef}
                       className={`relative select-none overflow-hidden rounded-xl border-2 border-primary/50 bg-black shadow-md ${
-                        cropRatio === "9:16"
+                        !editsApplied && cropRatio === "9:16"
                           ? "aspect-[9/16] w-60"
-                          : cropRatio === "1:1"
+                          : !editsApplied && cropRatio === "1:1"
                             ? "aspect-square w-64"
                             : "aspect-video w-full max-w-md"
                       }`}
@@ -913,12 +1009,14 @@ function UploadPage() {
                         controls
                         playsInline
                         muted
-                        style={{
-                          objectPosition: `${cropFocusX}% ${cropFocusY}%`,
-                        }}
-                        className="h-full w-full object-cover"
+                        style={
+                          editsApplied
+                            ? undefined
+                            : { objectPosition: `${cropFocusX}% ${cropFocusY}%` }
+                        }
+                        className="h-full w-full object-contain"
                       />
-                      {overlayText.trim() && (
+                      {!editsApplied && overlayText.trim() && (
                         <div
                           onPointerDown={handleTextPointerDown}
                           onPointerMove={handleTextPointerMove}
@@ -949,7 +1047,7 @@ function UploadPage() {
                         </div>
                       )}
                     </div>
-                    {overlayText.trim() && (
+                    {!editsApplied && overlayText.trim() && (
                       <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
                         <span className="flex items-center gap-1">
                           <Move className="size-3 text-primary" /> Click &amp; drag text to move
@@ -959,6 +1057,7 @@ function UploadPage() {
                           onClick={() => {
                             setTextX(50);
                             setTextY(50);
+                            markEditsDirty();
                           }}
                           className="underline hover:text-foreground"
                         >
@@ -986,7 +1085,10 @@ function UploadPage() {
                           type="button"
                           size="sm"
                           variant={cropRatio === opt.id ? "default" : "outline"}
-                          onClick={() => setCropRatio(opt.id)}
+                          onClick={() => {
+                            setCropRatio(opt.id);
+                            markEditsDirty();
+                          }}
                           disabled={isBusy}
                         >
                           {opt.label}
@@ -1007,7 +1109,10 @@ function UploadPage() {
                             step={1}
                             value={cropFocusX}
                             disabled={isBusy}
-                            onChange={(e) => setCropFocusX(Number(e.target.value))}
+                            onChange={(e) => {
+                              setCropFocusX(Number(e.target.value));
+                              markEditsDirty();
+                            }}
                             className="w-full accent-primary"
                           />
                         </div>
@@ -1022,7 +1127,10 @@ function UploadPage() {
                             step={1}
                             value={cropFocusY}
                             disabled={isBusy}
-                            onChange={(e) => setCropFocusY(Number(e.target.value))}
+                            onChange={(e) => {
+                              setCropFocusY(Number(e.target.value));
+                              markEditsDirty();
+                            }}
                             className="w-full accent-primary"
                           />
                         </div>
@@ -1034,7 +1142,7 @@ function UploadPage() {
                   <div className="space-y-2">
                     <Label className="flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1.5">
-                        <Scissors className="size-3.5 text-primary" /> Trim Clip (Loops selected range in preview)
+                        <Scissors className="size-3.5 text-primary" /> Trim Clip
                       </span>
                       <span className="font-semibold text-foreground">
                         {durationToText(trimStart)} → {durationToText(trimEnd)} ({durationToText(effectiveDuration)})
@@ -1046,7 +1154,7 @@ function UploadPage() {
                         <input
                           type="range"
                           min={0}
-                          max={Math.max(0, Math.floor(durationSeconds) - 1)}
+                          max={Math.max(0, Math.floor(rawDuration) - 1)}
                           step={1}
                           value={trimStart}
                           disabled={isBusy}
@@ -1054,11 +1162,12 @@ function UploadPage() {
                             const nextStart = Number(e.target.value);
                             setTrimStart(nextStart);
                             if (trimEnd <= nextStart) {
-                              setTrimEnd(Math.min(Math.floor(durationSeconds), nextStart + 1));
+                              setTrimEnd(Math.min(Math.floor(rawDuration), nextStart + 1));
                             }
                             if (previewVideoRef.current) {
                               previewVideoRef.current.currentTime = nextStart;
                             }
+                            markEditsDirty();
                           }}
                           className="w-full accent-primary"
                         />
@@ -1067,8 +1176,8 @@ function UploadPage() {
                         <span className="text-[11px] text-muted-foreground">End at ({durationToText(trimEnd)})</span>
                         <input
                           type="range"
-                          min={Math.min(Math.floor(durationSeconds), trimStart + 1)}
-                          max={Math.floor(durationSeconds)}
+                          min={Math.min(Math.floor(rawDuration), trimStart + 1)}
+                          max={Math.floor(rawDuration)}
                           step={1}
                           value={trimEnd}
                           disabled={isBusy}
@@ -1078,6 +1187,7 @@ function UploadPage() {
                             if (previewVideoRef.current) {
                               previewVideoRef.current.currentTime = Math.max(trimStart, nextEnd - 2);
                             }
+                            markEditsDirty();
                           }}
                           className="w-full accent-primary"
                         />
@@ -1094,7 +1204,10 @@ function UploadPage() {
                       id="overlay-text"
                       placeholder="e.g. Wait till the end 👀"
                       value={overlayText}
-                      onChange={(e) => setOverlayText(e.target.value)}
+                      onChange={(e) => {
+                        setOverlayText(e.target.value);
+                        markEditsDirty();
+                      }}
                       disabled={isBusy}
                       maxLength={80}
                       className="text-sm"
@@ -1110,7 +1223,10 @@ function UploadPage() {
                                 type="button"
                                 size="sm"
                                 variant={textFont === font.id ? "default" : "outline"}
-                                onClick={() => setTextFont(font.id)}
+                                onClick={() => {
+                                  setTextFont(font.id);
+                                  markEditsDirty();
+                                }}
                                 style={{ fontFamily: font.cssFamily }}
                                 className="h-7 px-2.5 text-xs"
                               >
@@ -1135,7 +1251,10 @@ function UploadPage() {
                                 type="button"
                                 size="sm"
                                 variant={textStyle === st.id ? "secondary" : "ghost"}
-                                onClick={() => setTextStyle(st.id)}
+                                onClick={() => {
+                                  setTextStyle(st.id);
+                                  markEditsDirty();
+                                }}
                                 className="h-7 px-2.5 text-xs"
                               >
                                 {st.label}
@@ -1145,6 +1264,25 @@ function UploadPage() {
                         </div>
                       </div>
                     )}
+                  </div>
+
+                  {/* Apply Edits Button with Instant Confirmation */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                    <span className="text-xs text-muted-foreground">
+                      {editsApplied
+                        ? "Edits baked into video preview above."
+                        : "Click Apply edits to lock in your crop, trim & text."}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void applyEditsNow()}
+                      disabled={isBusy}
+                      className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <Check className="size-4" />
+                      {editsApplied ? "Edits applied ✓" : "Apply edits"}
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1156,10 +1294,7 @@ function UploadPage() {
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {stage === "processing" &&
-                    (hasCustomEdits
-                      ? "Rendering edits & optimizing HD video..."
-                      : "Optimizing video in HD (under 25 MB)...")}
+                  {stage === "processing" && "Rendering crop, trim & text onto video..."}
                   {stage === "preparing" && "Preparing upload..."}
                   {stage === "uploading" && "Uploading video to storage..."}
                   {stage === "finalizing" && "Publishing to feed..."}
@@ -1171,11 +1306,16 @@ function UploadPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={isBusy || !file || !title.trim()} className="gap-2">
+            <Button
+              type="button"
+              onClick={() => void publishVideoNow()}
+              disabled={isBusy || !rawFile}
+              className="gap-2"
+            >
               <Upload className="h-4 w-4" />
               {isBusy ? "Processing..." : "Publish video"}
             </Button>
-            {file && !isBusy && (
+            {rawFile && !isBusy && (
               <Button type="button" variant="ghost" onClick={resetVideo}>
                 Clear
               </Button>
