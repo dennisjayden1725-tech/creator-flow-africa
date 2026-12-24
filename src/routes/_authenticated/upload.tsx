@@ -107,9 +107,11 @@ type VideoEditOptions = {
   trimStart: number;
   trimEnd: number;
   cropRatio: CropRatio;
+  cropFocusX: number; // 0..100 (50 = center)
+  cropFocusY: number; // 0..100 (50 = center)
   overlayText: string;
-  textX: number; // percentage 10..90
-  textY: number; // percentage 10..90
+  textX: number; // 12..88
+  textY: number; // 10..88
   textStyle: TextStyle;
   textFont: TextFontId;
 };
@@ -230,12 +232,20 @@ async function processVideoIfNeeded(
   const video = document.createElement("video");
   video.src = objectUrl;
   video.playsInline = true;
-  video.muted = false;
-  video.crossOrigin = "anonymous";
+  // Must stay muted so browser autoplay policy never blocks programmatic play()
+  video.muted = true;
+  video.preload = "auto";
 
   await new Promise<void>((resolve, reject) => {
-    video.onloadedmetadata = () => resolve();
-    video.onerror = () => reject(new Error("Could not read video stream for processing."));
+    const timeout = window.setTimeout(() => reject(new Error("Timed out loading video metadata.")), 15000);
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timeout);
+      resolve();
+    };
+    video.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error("Could not read video stream for processing."));
+    };
   });
 
   const srcW = video.videoWidth || 1280;
@@ -251,17 +261,17 @@ async function processVideoIfNeeded(
     const currentAspect = srcW / srcH;
     if (currentAspect > targetAspect) {
       sW = Math.round(srcH * targetAspect);
-      sx = Math.round((srcW - sW) / 2);
+      sx = Math.round((srcW - sW) * (options.cropFocusX / 100));
     } else {
       sH = Math.round(srcW / targetAspect);
-      sy = Math.round((srcH - sH) / 2);
+      sy = Math.round((srcH - sH) * (options.cropFocusY / 100));
     }
   } else if (options.cropRatio === "1:1") {
     const side = Math.min(srcW, srcH);
-    sx = Math.round((srcW - side) / 2);
-    sy = Math.round((srcH - side) / 2);
     sW = side;
     sH = side;
+    sx = Math.round((srcW - side) * (options.cropFocusX / 100));
+    sy = Math.round((srcH - side) * (options.cropFocusY / 100));
   }
 
   const maxLongEdge = 1280;
@@ -284,17 +294,21 @@ async function processVideoIfNeeded(
   const videoBitsPerSecond = Math.max(550_000, Math.min(2_400_000, rawVideoBps));
 
   const canvasStream = canvas.captureStream(30);
-  let audioCtx: AudioContext | null = null;
+
+  // Capture audio if browser exposes captureStream on HTMLVideoElement
   try {
-    audioCtx = new AudioContext();
-    const sourceNode = audioCtx.createMediaElementSource(video);
-    const destNode = audioCtx.createMediaStreamDestination();
-    sourceNode.connect(destNode);
-    for (const track of destNode.stream.getAudioTracks()) {
-      canvasStream.addTrack(track);
+    const vidWithCapture = video as HTMLVideoElement & {
+      captureStream?: () => MediaStream;
+      mozCaptureStream?: () => MediaStream;
+    };
+    const mediaStream = vidWithCapture.captureStream?.() ?? vidWithCapture.mozCaptureStream?.();
+    if (mediaStream) {
+      for (const track of mediaStream.getAudioTracks()) {
+        canvasStream.addTrack(track);
+      }
     }
   } catch {
-    // Proceed cleanly if video has no audio track
+    // Proceed cleanly if audio track capture is unavailable
   }
 
   const preferredMimes = [
@@ -320,9 +334,17 @@ async function processVideoIfNeeded(
   if (options.trimStart > 0) {
     video.currentTime = options.trimStart;
     await new Promise<void>((resolve) => {
-      video.onseeked = () => resolve();
+      const seekTimeout = window.setTimeout(() => resolve(), 2500);
+      video.onseeked = () => {
+        window.clearTimeout(seekTimeout);
+        resolve();
+      };
     });
   }
+
+  // Paint initial frame immediately so canvas is never blank
+  ctx.drawImage(video, sx, sy, sW, sH, 0, 0, width, height);
+  drawOverlayTextOnCanvas(ctx, width, height, options);
 
   let rafId = 0;
   let stopped = false;
@@ -332,7 +354,9 @@ async function processVideoIfNeeded(
     stopped = true;
     cancelAnimationFrame(rafId);
     video.pause();
-    if (recorder.state !== "inactive") recorder.stop();
+    if (recorder.state !== "inactive") {
+      recorder.stop();
+    }
   };
 
   const drawFrame = () => {
@@ -363,19 +387,19 @@ async function processVideoIfNeeded(
 
     video.onended = () => stopRecording();
 
-    recorder.start(400);
-    void video.play().then(() => {
-      rafId = requestAnimationFrame(drawFrame);
-    }).catch((err) => {
-      cancelAnimationFrame(rafId);
-      reject(err);
-    });
+    recorder.start(350);
+    void video
+      .play()
+      .then(() => {
+        rafId = requestAnimationFrame(drawFrame);
+      })
+      .catch((err) => {
+        stopRecording();
+        reject(err);
+      });
   });
 
   URL.revokeObjectURL(objectUrl);
-  if (audioCtx) {
-    void audioCtx.close().catch(() => {});
-  }
   onProgress(100);
 
   const baseName = file.name.replace(/\.[^.]+$/, "");
@@ -454,6 +478,8 @@ function UploadPage() {
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
   const [cropRatio, setCropRatio] = useState<CropRatio>("original");
+  const [cropFocusX, setCropFocusX] = useState(50);
+  const [cropFocusY, setCropFocusY] = useState(50);
   const [overlayText, setOverlayText] = useState("");
   const [textX, setTextX] = useState(50);
   const [textY, setTextY] = useState(20);
@@ -482,6 +508,23 @@ function UploadPage() {
     };
   }, [previewUrl]);
 
+  // Keep preview video playing strictly inside [trimStart, trimEnd] so user sees exact cut points live
+  useEffect(() => {
+    const vid = previewVideoRef.current;
+    if (!vid || !editorOpen) return;
+
+    const handleTimeUpdate = () => {
+      if (vid.currentTime < trimStart) {
+        vid.currentTime = trimStart;
+      } else if (trimEnd > trimStart && vid.currentTime >= trimEnd) {
+        vid.currentTime = trimStart;
+      }
+    };
+
+    vid.addEventListener("timeupdate", handleTimeUpdate);
+    return () => vid.removeEventListener("timeupdate", handleTimeUpdate);
+  }, [editorOpen, trimEnd, trimStart]);
+
   const resetVideo = useCallback(() => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(null);
@@ -490,6 +533,8 @@ function UploadPage() {
     setTrimStart(0);
     setTrimEnd(0);
     setCropRatio("original");
+    setCropFocusX(50);
+    setCropFocusY(50);
     setOverlayText("");
     setTextX(50);
     setTextY(20);
@@ -536,6 +581,8 @@ function UploadPage() {
       setTrimStart(0);
       setTrimEnd(Math.floor(dur));
       setCropRatio("original");
+      setCropFocusX(50);
+      setCropFocusY(50);
       setOverlayText("");
       setTextX(50);
       setTextY(20);
@@ -592,7 +639,10 @@ function UploadPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user) return;
+    if (!user) {
+      setError("Sign in to publish your video.");
+      return;
+    }
     if (!file || !title.trim()) {
       setError("Add a title and pick a video file first.");
       return;
@@ -617,6 +667,8 @@ function UploadPage() {
             trimStart,
             trimEnd: trimEnd > trimStart ? trimEnd : durationSeconds,
             cropRatio,
+            cropFocusX,
+            cropFocusY,
             overlayText,
             textX,
             textY,
@@ -631,7 +683,7 @@ function UploadPage() {
         setError(
           processError instanceof Error
             ? processError.message
-            : "Could not process video. Try uploading an MP4 under 25 MB.",
+            : "Could not process video. Try uploading without edits or use an MP4 under 25 MB.",
         );
         setStage("idle");
         return;
@@ -847,7 +899,7 @@ function UploadPage() {
                   <div className="flex flex-col items-center gap-2">
                     <div
                       ref={previewBoxRef}
-                      className={`relative select-none overflow-hidden rounded-xl border border-border bg-black ${
+                      className={`relative select-none overflow-hidden rounded-xl border-2 border-primary/50 bg-black shadow-md ${
                         cropRatio === "9:16"
                           ? "aspect-[9/16] w-60"
                           : cropRatio === "1:1"
@@ -861,6 +913,9 @@ function UploadPage() {
                         controls
                         playsInline
                         muted
+                        style={{
+                          objectPosition: `${cropFocusX}% ${cropFocusY}%`,
+                        }}
                         className="h-full w-full object-cover"
                       />
                       {overlayText.trim() && (
@@ -897,7 +952,7 @@ function UploadPage() {
                     {overlayText.trim() && (
                       <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Move className="size-3 text-primary" /> Click &amp; drag the text on the video to move it
+                          <Move className="size-3 text-primary" /> Click &amp; drag text to move
                         </span>
                         <button
                           type="button"
@@ -913,8 +968,8 @@ function UploadPage() {
                     )}
                   </div>
 
-                  {/* Crop / Aspect Ratio Controls */}
-                  <div className="space-y-2">
+                  {/* Crop / Aspect Ratio & Framing Position Controls */}
+                  <div className="space-y-3">
                     <Label className="flex items-center gap-1.5 text-xs">
                       <Crop className="size-3.5 text-primary" /> Crop / Frame Size
                     </Label>
@@ -938,15 +993,50 @@ function UploadPage() {
                         </Button>
                       ))}
                     </div>
+
+                    {cropRatio !== "original" && (
+                      <div className="grid gap-3 rounded-lg border border-border bg-background/60 p-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <span className="text-[11px] text-muted-foreground">
+                            Horizontal Crop Position ({cropFocusX}%)
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={cropFocusX}
+                            disabled={isBusy}
+                            onChange={(e) => setCropFocusX(Number(e.target.value))}
+                            className="w-full accent-primary"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[11px] text-muted-foreground">
+                            Vertical Crop Position ({cropFocusY}%)
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={cropFocusY}
+                            disabled={isBusy}
+                            onChange={(e) => setCropFocusY(Number(e.target.value))}
+                            className="w-full accent-primary"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Trim Start & End Controls */}
                   <div className="space-y-2">
                     <Label className="flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1.5">
-                        <Scissors className="size-3.5 text-primary" /> Trim Clip
+                        <Scissors className="size-3.5 text-primary" /> Trim Clip (Loops selected range in preview)
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="font-semibold text-foreground">
                         {durationToText(trimStart)} → {durationToText(trimEnd)} ({durationToText(effectiveDuration)})
                       </span>
                     </Label>
@@ -986,7 +1076,7 @@ function UploadPage() {
                             const nextEnd = Number(e.target.value);
                             setTrimEnd(nextEnd);
                             if (previewVideoRef.current) {
-                              previewVideoRef.current.currentTime = nextEnd;
+                              previewVideoRef.current.currentTime = Math.max(trimStart, nextEnd - 2);
                             }
                           }}
                           className="w-full accent-primary"
