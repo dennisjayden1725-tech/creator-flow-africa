@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, BadgeCheck, Play } from "lucide-react";
+import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
+import { ArrowLeft, BadgeCheck, FastForward, Play, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,8 @@ export const Route = createFileRoute("/watch/$videoId")({
   }),
   head: () => ({
     meta: [
-      { title: "Watch on Loop" },
-      { name: "description", content: "Watch this video on Loop. Create. Upload. Get paid." },
+      { title: "Watch Story — Stitchly" },
+      { name: "description", content: "Watch stitched daily stories on Stitchly. Stitch your stories & get paid." },
     ],
   }),
   component: WatchPage,
@@ -35,17 +35,22 @@ function formatDuration(seconds: number): string {
 
 function WatchPage() {
   const { videoId } = useParams({ from: "/watch/$videoId" });
+  const navigate = useNavigate();
   const { t = 0 } = Route.useSearch();
   const [row, setRow] = useState<Tables<"videos"> | null>(null);
+  const [nextStory, setNextStory] = useState<Tables<"videos"> | null>(null);
   const [moreVideos, setMoreVideos] = useState<Tables<"videos">[]>([]);
   const [loading, setLoading] = useState(true);
+  const [autoNextSeconds, setAutoNextSeconds] = useState<number | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const soughtRef = useRef(false);
 
   useEffect(() => {
     let active = true;
     soughtRef.current = false;
+    setAutoNextSeconds(null);
     setLoading(true);
+
     void supabase
       .from("videos")
       .select("*")
@@ -62,6 +67,22 @@ function WatchPage() {
           setRow({ ...current, view_count: nextViews });
           void supabase.from("videos").update({ view_count: nextViews }).eq("id", current.id);
 
+          const { data: queueStories } = await supabase
+            .from("videos")
+            .select("*")
+            .eq("status", "published")
+            .neq("id", current.id)
+            .order("created_at", { ascending: false })
+            .limit(10);
+
+          if (active && queueStories && queueStories.length > 0) {
+            const list = queueStories as Tables<"videos">[];
+            const olderThanCurrent = list.find((item) => item.created_at < current.created_at);
+            setNextStory(olderThanCurrent ?? list[0] ?? null);
+          } else if (active) {
+            setNextStory(null);
+          }
+
           const { data: creatorVideos } = await supabase
             .from("videos")
             .select("*")
@@ -75,6 +96,7 @@ function WatchPage() {
           }
         }
       });
+
     return () => {
       active = false;
     };
@@ -104,6 +126,25 @@ function WatchPage() {
     return () => window.clearInterval(interval);
   }, [video, t]);
 
+  useEffect(() => {
+    if (autoNextSeconds === null || !nextStory) return;
+    if (autoNextSeconds <= 0) {
+      setAutoNextSeconds(null);
+      void navigate({ to: "/watch/$videoId", params: { videoId: nextStory.id }, search: { t: 0 } });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAutoNextSeconds((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoNextSeconds, navigate, nextStory]);
+
+  function handleStoryEnded() {
+    if (nextStory) {
+      setAutoNextSeconds(2);
+    }
+  }
+
   if (loading) {
     return (
       <main className="mx-auto flex max-w-3xl items-center justify-center px-4 pb-24 pt-8">
@@ -117,11 +158,11 @@ function WatchPage() {
   if (!row || !video) {
     return (
       <main className="mx-auto max-w-2xl px-4 pb-24 pt-12 text-center">
-        <h1 className="text-2xl font-extrabold">Video not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">This video may have been removed or is not yet published.</p>
+        <h1 className="text-2xl font-extrabold">Story not found</h1>
+        <p className="mt-2 text-sm text-muted-foreground">This story may have been removed or is not yet published.</p>
         <Button asChild className="mt-6">
           <Link to="/">
-            <ArrowLeft className="size-4" /> Back to the feed
+            <ArrowLeft className="size-4" /> Back to stories
           </Link>
         </Button>
       </main>
@@ -130,16 +171,58 @@ function WatchPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-24 pt-6 sm:px-6">
-      <Button asChild variant="ghost" size="sm" className="mb-4">
-        <Link to="/">
-          <ArrowLeft className="size-4" /> Back to feed
-        </Link>
-      </Button>
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/">
+            <ArrowLeft className="size-4" /> Back to feed
+          </Link>
+        </Button>
+        {nextStory && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void navigate({ to: "/watch/$videoId", params: { videoId: nextStory.id }, search: { t: 0 } })}
+            className="gap-1.5 text-xs"
+          >
+            Next story <FastForward className="size-3.5" />
+          </Button>
+        )}
+      </div>
 
       <div className="flex items-start justify-center gap-3">
         <div ref={playerContainerRef} className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="relative mx-auto aspect-[9/16] max-h-[70vh] w-full max-w-sm">
-            <LoopVideoPlayer video={video} fluidAds controls />
+            <LoopVideoPlayer video={video} fluidAds controls onEnded={handleStoryEnded} />
+
+            {autoNextSeconds !== null && nextStory && (
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/85 px-6 text-center backdrop-blur-sm">
+                <Badge className="mb-2">Up Next in {autoNextSeconds}s</Badge>
+                <p className="text-base font-bold text-white">{nextStory.title}</p>
+                <p className="mt-1 text-xs text-white/75">by @{nextStory.creator_username}</p>
+                <div className="mt-4 flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() =>
+                      void navigate({ to: "/watch/$videoId", params: { videoId: nextStory.id }, search: { t: 0 } })
+                    }
+                    className="gap-1.5"
+                  >
+                    <Play className="size-3.5 fill-current" /> Play now
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setAutoNextSeconds(null)}
+                    className="gap-1"
+                  >
+                    <X className="size-3.5" /> Stay here
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <div className="sticky top-24 hidden sm:block">
@@ -187,9 +270,9 @@ function WatchPage() {
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Badge className="gap-1">
-            <BadgeCheck className="size-3" /> Creator
+            <BadgeCheck className="size-3" /> Storyteller
           </Badge>
-          <Badge variant="secondary">{row.tier === "monetized" ? "Monetized" : "Standard"}</Badge>
+          <Badge variant="secondary">{row.tier === "monetized" ? "Monetized (1m+)" : "Standard"}</Badge>
           <span className="text-xs text-muted-foreground">{formatDuration(video.duration_seconds)} long</span>
           {t > 0 && <Badge variant="outline">Resumes at 0:{t.toString().padStart(2, "0")}</Badge>}
         </div>
@@ -198,7 +281,7 @@ function WatchPage() {
 
         {moreVideos.length > 0 && (
           <section className="mt-8 border-t border-border pt-6">
-            <h2 className="mb-3 text-sm font-bold">More from @{video.creator_username}</h2>
+            <h2 className="mb-3 text-sm font-bold">More stories from @{video.creator_username}</h2>
             <div className="grid gap-3">
               {moreVideos.map((item) => (
                 <Link
