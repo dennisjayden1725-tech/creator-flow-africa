@@ -8,15 +8,19 @@ import { LoopVideoPlayer } from "@/components/LoopVideoPlayer";
 import { VideoActionRail } from "@/components/VideoActionRail";
 import { supabase } from "@/integrations/supabase/client";
 import { toPlayableVideo } from "@/lib/feed-data";
+import { MIN_VIDEO_DURATION_SECONDS } from "@/lib/video-rules";
 import type { Tables } from "@/integrations/supabase/types";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Loop — African creator videos" },
-      { name: "description", content: "Watch short videos from African creators on Loop. Create. Upload. Get paid." },
-      { property: "og:title", content: "Loop — African creator videos" },
-      { property: "og:description", content: "Discover the next wave of African creators." },
+      { title: "Stitchly — Stitch your daily stories & get paid" },
+      {
+        name: "description",
+        content: "Watch stitched daily stories from everyday African storytellers on Stitchly. Original stories only.",
+      },
+      { property: "og:title", content: "Stitchly — Stitch your daily stories & get paid" },
+      { property: "og:description", content: "Stitch your daily stories into 1 minute+ and get paid." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -88,13 +92,13 @@ function FeedPreviewCard({
         {previewEnded && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/85 px-6 text-center backdrop-blur-sm">
             <Badge className="mb-3">30s Preview Finished</Badge>
-            <h3 className="text-lg font-extrabold text-white">Want to see what happens next?</h3>
+            <h3 className="text-lg font-extrabold text-white">Want to see the rest of the story?</h3>
             <p className="mt-1 text-xs text-white/80">
-              Watch the full {formatDuration(video.duration_seconds)} video on @{video.creator_username}&apos;s page (resumes at 0:30).
+              Watch the full {formatDuration(video.duration_seconds)} stitched story on @{video.creator_username}&apos;s page (resumes at 0:30).
             </p>
             <Button asChild size="lg" className="mt-4 gap-2 font-bold">
               <Link to="/watch/$videoId" params={{ videoId: video.id }} search={{ t: 30 }}>
-                <Play className="size-4 fill-current" /> Watch full video ({formatDuration(video.duration_seconds)})
+                <Play className="size-4 fill-current" /> Watch full story ({formatDuration(video.duration_seconds)})
               </Link>
             </Button>
             <button
@@ -118,10 +122,10 @@ function FeedPreviewCard({
           <div className="pointer-events-auto">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge className="gap-1">
-                <BadgeCheck className="size-3" /> Founding Creator
+                <BadgeCheck className="size-3" /> Founding Storyteller
               </Badge>
               <span className="rounded-md border border-white/20 bg-black/60 px-2 py-0.5 text-xs text-white/90">
-                {video.duration_seconds >= 90 ? "Monetized" : "Standard"}
+                {video.duration_seconds >= MIN_VIDEO_DURATION_SECONDS ? "Monetized (1m+)" : "Standard"}
               </span>
             </div>
             <Link
@@ -138,7 +142,7 @@ function FeedPreviewCard({
               <Button asChild size="sm" variant="secondary" className="gap-1.5">
                 <Link to="/watch/$videoId" params={{ videoId: video.id }} search={{ t: hasFullVideo ? 30 : 0 }}>
                   <Play className="size-3.5" />{" "}
-                  {hasFullVideo ? `Watch full video (${formatDuration(video.duration_seconds)})` : "Open video"}
+                  {hasFullVideo ? `Watch full story (${formatDuration(video.duration_seconds)})` : "Open story"}
                 </Link>
               </Button>
               {hasNext && onScrollNext && (
@@ -196,7 +200,7 @@ function FeedPage() {
       .then(({ data, error }) => {
         if (!active) return;
         if (error) {
-          setLoadError("Videos could not be loaded right now. Please try again.");
+          setLoadError("Stories could not be loaded right now. Please try again.");
           setRows([]);
           return;
         }
@@ -271,18 +275,18 @@ function FeedPage() {
             For you
           </p>
           <span className="text-xs text-muted-foreground">
-            {videos.length > 0 ? `${videos.length} video${videos.length === 1 ? "" : "s"} in feed` : "Swipe up to explore"}
+            {videos.length > 0 ? `${videos.length} stor${videos.length === 1 ? "y" : "ies"} in feed` : "Swipe up to watch daily stories"}
           </span>
         </div>
         <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
           <Link to="/upload">
-            Post a video <ArrowUpRight className="size-4" />
+            Stitch &amp; Post <ArrowUpRight className="size-4" />
           </Link>
         </Button>
       </div>
 
       <div className="grid gap-9 xl:grid-cols-[minmax(0,1fr)_18rem]">
-        <section aria-label="Creator videos">
+        <section aria-label="Creator stories">
           {loading && (
             <div className="mx-auto aspect-[9/16] h-[calc(100svh-11rem)] max-h-[42rem] w-full max-w-[26rem] animate-pulse rounded-xl bg-muted" />
           )}
@@ -296,13 +300,13 @@ function FeedPage() {
           {empty && (
             <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center">
               <Video className="mx-auto size-10 text-muted-foreground" />
-              <h2 className="mt-4 text-xl font-bold">No videos uploaded yet — be the first creator to post!</h2>
+              <h2 className="mt-4 text-xl font-bold">No stories posted yet — be the first storyteller!</h2>
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
-                The Loop feed is waiting for its very first video. Upload yours and it will appear right here.
+                Stitch your daily 10–15s clips into a 1-minute original story and start earning from 5s skippable ads.
               </p>
               <Button asChild className="mt-6">
                 <Link to="/upload">
-                  <Video className="size-4" /> Upload Video
+                  <Video className="size-4" /> Stitch &amp; Post Story
                 </Link>
               </Button>
             </div>
@@ -330,7 +334,7 @@ function FeedPage() {
               <div ref={sentinelRef} className="flex shrink-0 flex-col items-center justify-center py-6 text-center">
                 {loadingMore ? (
                   <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin" /> Loading more videos...
+                    <Loader2 className="size-4 animate-spin" /> Loading more stories...
                   </span>
                 ) : (
                   <Button
@@ -350,16 +354,16 @@ function FeedPage() {
 
         <aside className="hidden xl:block">
           <section className="border-b border-border pb-6">
-            <p className="text-xs font-bold uppercase text-muted-foreground">On Loop this week</p>
+            <p className="text-xs font-bold uppercase text-muted-foreground">On Stitchly this week</p>
             <p className="mt-3 text-4xl font-extrabold">Trending</p>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Fresh stories, skits, and creator clips ranked by real audience engagement.
+              Real daily vlogs, campus stories, and original clips stitched into 1-minute+ episodes.
             </p>
           </section>
           <section className="py-6">
-            <p className="mb-4 text-sm font-bold">Creators to catch</p>
+            <p className="mb-4 text-sm font-bold">Storytellers to catch</p>
             {videos.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No creators yet. Upload the first video to appear here.</p>
+              <p className="text-sm text-muted-foreground">No storytellers yet. Post the first stitched story!</p>
             ) : (
               <ul className="grid gap-4">
                 {videos.slice(0, 6).map((video, idx) => (
