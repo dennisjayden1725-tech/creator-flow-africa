@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -11,7 +11,9 @@ import {
   Info,
   Mic,
   Music,
+  Play,
   Plus,
+  Search,
   ShieldCheck,
   Sparkles,
   Square,
@@ -44,8 +46,7 @@ export const Route = createFileRoute("/_authenticated/upload")({
       { title: "Upload Video or Stitch Story — Stitchly" },
       {
         name: "description",
-        content:
-          "Upload an original video or stitch 5 gallery photos together with non-copyright sound to earn from 5s skippable ads on Stitchly.",
+        content: "Upload a video or stitch 5 gallery photos with 100 copyright-free beats on Stitchly.",
       },
     ],
   }),
@@ -62,14 +63,69 @@ const MAX_STITCH_SLIDES = 8;
 type UploadMode = "video" | "stitch";
 type UploadStage = "idle" | "stitching" | "preparing" | "uploading" | "finalizing" | "done";
 type SlideKind = "video" | "photo";
-type BuiltInTrackId = "none" | "chill-vibe" | "sunset-keys" | "story-pulse" | "deep-log";
 
-const BUILT_IN_TRACKS: { id: BuiltInTrackId; label: string; bpm: number; notes: number[]; wave: OscillatorType }[] = [
-  { id: "none", label: "No background beat", bpm: 100, notes: [], wave: "sine" },
-  { id: "chill-vibe", label: "Chill Vlog Keys", bpm: 96, notes: [261.63, 329.63, 392.0, 493.88], wave: "triangle" },
-  { id: "sunset-keys", label: "Warm Sunset Pad", bpm: 84, notes: [220.0, 261.63, 329.63, 392.0], wave: "sine" },
-  { id: "story-pulse", label: "Upbeat Story Groove", bpm: 112, notes: [293.66, 349.23, 440.0, 523.25], wave: "triangle" },
-  { id: "deep-log", label: "Mzansi Deep Log", bpm: 114, notes: [110.0, 130.81, 146.83, 164.81], wave: "sine" },
+type BeatPreset = {
+  id: string;
+  label: string;
+  genre: string;
+  bpm: number;
+  notes: number[];
+  wave: OscillatorType;
+};
+
+const GENRES: { genre: string; bpm: number; scale: number[]; wave: OscillatorType; names: string[] }[] = [
+  {
+    genre: "Mzansi Log Drum",
+    bpm: 112,
+    scale: [110.0, 130.81, 146.83, 164.81, 196.0],
+    wave: "sine",
+    names: ["J-Bay Sunset", "Soweto Morning", "Yanos Deep", "Kasi Sunday", "Jozi Skyline", "Durban Beach", "Pretoria Drift", "Cape Golden", "Mzansi Soul", "Midnight Log", "Township Dawn", "Smooth Piano", "Amapiano Breeze", "Velvet Bass", "Summer Taxi", "Ekasi Chill", "Deep Horizon", "South Coast", "Golden Pulse", "Afterhours"],
+  },
+  {
+    genre: "Afrobeats Bounce",
+    bpm: 104,
+    scale: [261.63, 293.66, 329.63, 392.0, 440.0],
+    wave: "triangle",
+    names: ["Lagos to Jozi", "Palm Wine", "Afro Sunbeam", "Warm Island", "Rhythm Smile", "Tropical Story", "Sweet Walk", "Afro Glow", "Good Energy", "Coastal Drum", "Sunkissed", "Daytime Bounce", "Joyful Steps", "Afro Velvet", "Bright Horizon", "Evening Breeze", "Soulful Pluck", "Weekend Vibe", "Honey Drums", "Golden Coast"],
+  },
+  {
+    genre: "Lo-Fi Vlog",
+    bpm: 86,
+    scale: [220.0, 261.63, 329.63, 392.0, 493.88],
+    wave: "sine",
+    names: ["Coffee Camera", "Rainy Window", "Campus Break", "Quiet Thoughts", "Soft Tape", "Late Recap", "Cozy Room", "Dreamy Frame", "Gentle Sunday", "Warm Tea", "Cloudy Walk", "Peaceful Road", "Retro Diary", "Mellow Sunset", "Chill Montage", "Faded Card", "Calm Focus", "Dusty Vinyl", "Sketchbook", "Starlight"],
+  },
+  {
+    genre: "Chill Keys",
+    bpm: 94,
+    scale: [246.94, 293.66, 369.99, 440.0, 587.33],
+    wave: "triangle",
+    names: ["Crystal Rhodes", "Pure Keys", "Clean Slate", "Ocean Chords", "Morning Dew", "Soft Horizon", "Silk Ivory", "Breezy Day", "Lighthearted", "Floating Cloud", "Clear Skies", "Silver Lining", "Gentle Tide", "Warm Embrace", "Simple Joys", "Fresh Start", "Velvet Morning", "Sunlit Path", "Serene Moment", "Easy Listen"],
+  },
+  {
+    genre: "Upbeat Story",
+    bpm: 120,
+    scale: [293.66, 349.23, 440.0, 523.25, 659.25],
+    wave: "triangle",
+    names: ["Let's Go", "Hustle Shine", "Fast Forward", "Energy Boost", "City Rush", "Big Moves", "High Spirits", "Winning Streak", "Pop Sparkle", "Ready Set Go", "Bright Tempo", "Weekend Turnup", "Good News", "On The Move", "Fresh Energy", "Next Level", "Vibrant Day", "Happy Feet", "Momentum", "Spotlight"],
+  },
+];
+
+const BUILT_IN_BEATS: BeatPreset[] = [
+  { id: "none", label: "No background beat (Original audio only)", genre: "None", bpm: 100, notes: [], wave: "sine" },
+  ...GENRES.flatMap((g, gi) =>
+    g.names.map((name, ni) => {
+      const idx = gi * 20 + ni + 1;
+      return {
+        id: `beat-${idx}`,
+        label: `#${idx} ${name}`,
+        genre: g.genre,
+        bpm: g.bpm + (ni % 9) - 4,
+        notes: g.scale.map((_, i) => g.scale[(i + ni) % g.scale.length]!),
+        wave: g.wave,
+      };
+    }),
+  ),
 ];
 
 type StorySlideItem = {
@@ -103,12 +159,9 @@ function isImageFile(file: File): boolean {
 function probeMediaFile(file: File): Promise<{ kind: SlideKind; url: string; durationSeconds: number }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
-
     if (isImageFile(file)) {
       const img = new Image();
-      img.onload = () => {
-        resolve({ kind: "photo", url, durationSeconds: 12 });
-      };
+      img.onload = () => resolve({ kind: "photo", url, durationSeconds: 12 });
       img.onerror = () => {
         URL.revokeObjectURL(url);
         reject(new Error(`Could not load photo "${file.name}".`));
@@ -116,7 +169,6 @@ function probeMediaFile(file: File): Promise<{ kind: SlideKind; url: string; dur
       img.src = url;
       return;
     }
-
     const probe = document.createElement("video");
     probe.preload = "metadata";
     probe.playsInline = true;
@@ -151,49 +203,43 @@ function createSafeAudioContext(): AudioContext | null {
 
 function startBuiltInMusicLoop(
   audioCtx: AudioContext | null,
-  destination: MediaStreamAudioDestinationNode | null,
-  trackId: BuiltInTrackId,
+  destination: AudioNode | null,
+  beatId: string,
 ): () => void {
-  const track = BUILT_IN_TRACKS.find((t) => t.id === trackId);
-  if (!audioCtx || !destination || !track || track.id === "none" || track.notes.length === 0) {
+  const beat = BUILT_IN_BEATS.find((b) => b.id === beatId);
+  if (!audioCtx || !destination || !beat || beat.id === "none" || beat.notes.length === 0) {
     return () => {};
   }
-
   const masterGain = audioCtx.createGain();
   masterGain.gain.value = 0.14;
   masterGain.connect(destination);
 
   let step = 0;
-  const stepMs = Math.round((60 / track.bpm) * 1000);
+  const stepMs = Math.round((60 / beat.bpm) * 1000);
 
   const playStep = () => {
     try {
       const now = audioCtx.currentTime;
-      const freq = track.notes[step % track.notes.length]!;
+      const freq = beat.notes[step % beat.notes.length]!;
       step += 1;
-
       const osc = audioCtx.createOscillator();
       const noteGain = audioCtx.createGain();
-      osc.type = track.wave;
+      osc.type = beat.wave;
       osc.frequency.setValueAtTime(freq, now);
-
       noteGain.gain.setValueAtTime(0.001, now);
       noteGain.gain.exponentialRampToValueAtTime(0.35, now + 0.04);
       noteGain.gain.exponentialRampToValueAtTime(0.001, now + Math.max(0.25, stepMs / 1000 - 0.03));
-
       osc.connect(noteGain);
       noteGain.connect(masterGain);
-
       osc.start(now);
       osc.stop(now + Math.max(0.28, stepMs / 1000));
     } catch {
-      /* ignore mobile oscillator step error */
+      /* ignore */
     }
   };
 
   playStep();
   const intervalId = window.setInterval(playStep, stepMs);
-
   return () => {
     window.clearInterval(intervalId);
     try {
@@ -204,7 +250,7 @@ function startBuiltInMusicLoop(
   };
 }
 
-function drawBlurredBackgroundAndMedia(
+function drawSlideFrame(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
   srcW: number,
@@ -212,6 +258,7 @@ function drawBlurredBackgroundAndMedia(
   width: number,
   height: number,
   zoomScale = 1,
+  caption?: string,
 ) {
   ctx.fillStyle = "#050811";
   ctx.fillRect(0, 0, width, height);
@@ -219,75 +266,39 @@ function drawBlurredBackgroundAndMedia(
   ctx.save();
   ctx.globalAlpha = 0.35;
   const bgScale = Math.max(width / srcW, height / srcH) * 1.08;
-  const bgW = srcW * bgScale;
-  const bgH = srcH * bgScale;
-  ctx.drawImage(source, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
+  ctx.drawImage(source, (width - srcW * bgScale) / 2, (height - srcH * bgScale) / 2, srcW * bgScale, srcH * bgScale);
   ctx.restore();
 
   const fitScale = Math.min(width / srcW, height / srcH) * zoomScale;
-  const drawW = srcW * fitScale;
-  const drawH = srcH * fitScale;
-  ctx.drawImage(source, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
-}
+  ctx.drawImage(source, (width - srcW * fitScale) / 2, (height - srcH * fitScale) / 2, srcW * fitScale, srcH * fitScale);
 
-function drawSlideCaption(ctx: CanvasRenderingContext2D, width: number, height: number, caption?: string) {
   const text = caption?.trim();
-  if (!text) return;
-
-  ctx.save();
-  const fontSize = 34;
-  ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  const maxLineWidth = width * 0.84;
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let line = "";
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width <= maxLineWidth || !line) {
-      line = test;
-    } else {
-      lines.push(line);
-      line = w;
-    }
-  }
-  if (line) lines.push(line);
-
-  const lineHeight = 44;
-  const startY = height * 0.78 - ((lines.length - 1) * lineHeight) / 2;
-
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]!;
-    const y = startY + i * lineHeight;
-    const tw = ctx.measureText(l).width;
+  if (text) {
+    ctx.save();
+    ctx.font = "800 32px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const tw = Math.min(width * 0.88, ctx.measureText(text).width);
     ctx.fillStyle = "rgba(5, 8, 17, 0.82)";
-    ctx.fillRect(width / 2 - tw / 2 - 18, y - 22, tw + 36, 44);
+    ctx.fillRect(width / 2 - tw / 2 - 16, height * 0.78 - 22, tw + 32, 44);
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillText(l, width / 2, y);
+    ctx.fillText(text, width / 2, height * 0.78, width * 0.86);
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 async function stitchSlidesIntoVideo(
   slides: StorySlideItem[],
-  trackId: BuiltInTrackId,
+  beatId: string,
   voiceoverUrl: string | null,
   onProgress: (pct: number) => void,
 ): Promise<{ file: File; totalDurationSeconds: number }> {
   const totalDuration = slides.reduce((acc, s) => acc + s.durationSeconds, 0);
   const hasPhotos = slides.some((s) => s.kind === "photo");
   const hasCaptions = slides.some((s) => Boolean(s.caption?.trim()));
-  const hasExtraAudio = trackId !== "none" || Boolean(voiceoverUrl);
+  const hasExtraAudio = beatId !== "none" || Boolean(voiceoverUrl);
 
-  if (
-    slides.length === 1 &&
-    !hasPhotos &&
-    !hasCaptions &&
-    !hasExtraAudio &&
-    slides[0]!.file.size <= MAX_VIDEO_BYTES
-  ) {
+  if (slides.length === 1 && !hasPhotos && !hasCaptions && !hasExtraAudio && slides[0]!.file.size <= MAX_VIDEO_BYTES) {
     return {
       file: slides[0]!.file,
       totalDurationSeconds: Math.max(1, Math.round(slides[0]!.durationSeconds)),
@@ -295,7 +306,7 @@ async function stitchSlidesIntoVideo(
   }
 
   if (typeof MediaRecorder === "undefined") {
-    throw new Error("Your mobile browser does not support stitching yet. Please upload a single MP4 video under 25 MB.");
+    throw new Error("Your browser does not support stitching yet. Please upload a single MP4 video under 25 MB.");
   }
 
   const width = 720;
@@ -319,25 +330,15 @@ async function stitchSlidesIntoVideo(
 
   if (audioCtx) {
     try {
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume();
-      }
+      if (audioCtx.state === "suspended") await audioCtx.resume();
       audioDest = audioCtx.createMediaStreamDestination();
-      for (const track of audioDest.stream.getAudioTracks()) {
-        canvasStream.addTrack(track);
-      }
+      for (const track of audioDest.stream.getAudioTracks()) canvasStream.addTrack(track);
     } catch {
       audioDest = null;
     }
   }
 
-  const preferredMimes = [
-    "video/mp4;codecs=avc1,mp4a.40.2",
-    "video/mp4",
-    "video/webm;codecs=vp9,opus",
-    "video/webm;codecs=vp8,opus",
-    "video/webm",
-  ];
+  const preferredMimes = ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
   const selectedMime = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
 
   const recorder = new MediaRecorder(canvasStream, {
@@ -357,14 +358,12 @@ async function stitchSlidesIntoVideo(
   });
 
   recorder.start(350);
-
-  const stopMusic = startBuiltInMusicLoop(audioCtx, audioDest, trackId);
+  const stopMusic = startBuiltInMusicLoop(audioCtx, audioDest, beatId);
 
   let voiceAudioEl: HTMLAudioElement | null = null;
   if (voiceoverUrl && audioCtx && audioDest) {
     try {
       voiceAudioEl = new Audio(voiceoverUrl);
-      voiceAudioEl.loop = false;
       const voiceSrc = audioCtx.createMediaElementSource(voiceAudioEl);
       voiceSrc.connect(audioDest);
       void voiceAudioEl.play().catch(() => {});
@@ -378,7 +377,6 @@ async function stitchSlidesIntoVideo(
   try {
     for (let i = 0; i < slides.length; i++) {
       const slide = slides[i]!;
-
       if (slide.kind === "photo") {
         const img = new Image();
         img.src = slide.url;
@@ -386,7 +384,6 @@ async function stitchSlidesIntoVideo(
           img.onload = () => resolve();
           img.onerror = () => reject(new Error(`Could not render photo slide ${i + 1}.`));
         });
-
         const srcW = img.naturalWidth || 720;
         const srcH = img.naturalHeight || 1280;
         const slideMs = slide.durationSeconds * 1000;
@@ -394,8 +391,7 @@ async function stitchSlidesIntoVideo(
         await new Promise<void>((resolve) => {
           const startTime = performance.now();
           let rafId = 0;
-
-          const tickPhoto = (now: number) => {
+          const tick = (now: number) => {
             const elapsedMs = now - startTime;
             if (elapsedMs >= slideMs) {
               cancelAnimationFrame(rafId);
@@ -404,30 +400,12 @@ async function stitchSlidesIntoVideo(
               resolve();
               return;
             }
-
-            const ratio = Math.min(1, elapsedMs / slideMs);
-            const zoom = 1 + ratio * 0.08;
-            drawBlurredBackgroundAndMedia(ctx, img, srcW, srcH, width, height, zoom);
-            drawSlideCaption(ctx, width, height, slide.caption);
-
-            if (slides.length > 1) {
-              ctx.save();
-              ctx.fillStyle = "rgba(5, 8, 17, 0.65)";
-              ctx.fillRect(width - 116, 20, 96, 28);
-              ctx.fillStyle = "#FFFFFF";
-              ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.fillText(`Story ${i + 1}/${slides.length}`, width - 68, 34);
-              ctx.restore();
-            }
-
-            const currentTotal = completedDuration + elapsedMs / 1000;
-            onProgress(Math.min(99, Math.round((currentTotal / totalDuration) * 100)));
-            rafId = requestAnimationFrame(tickPhoto);
+            const zoom = 1 + Math.min(1, elapsedMs / slideMs) * 0.08;
+            drawSlideFrame(ctx, img, srcW, srcH, width, height, zoom, slide.caption);
+            onProgress(Math.min(99, Math.round(((completedDuration + elapsedMs / 1000) / totalDuration) * 100)));
+            rafId = requestAnimationFrame(tick);
           };
-
-          rafId = requestAnimationFrame(tickPhoto);
+          rafId = requestAnimationFrame(tick);
         });
       } else {
         const video = document.createElement("video");
@@ -435,27 +413,24 @@ async function stitchSlidesIntoVideo(
         video.playsInline = true;
         video.muted = true;
         video.preload = "auto";
-
         await new Promise<void>((resolve, reject) => {
-          const timeout = window.setTimeout(() => reject(new Error(`Timed out loading clip ${i + 1}.`)), 15000);
+          const t = window.setTimeout(() => reject(new Error(`Timed out loading clip ${i + 1}.`)), 15000);
           video.onloadedmetadata = () => {
-            window.clearTimeout(timeout);
+            window.clearTimeout(t);
             resolve();
           };
           video.onerror = () => {
-            window.clearTimeout(timeout);
+            window.clearTimeout(t);
             reject(new Error(`Could not read clip ${i + 1}.`));
           };
         });
-
         const srcW = video.videoWidth || 720;
         const srcH = video.videoHeight || 1280;
 
         await new Promise<void>((resolve, reject) => {
           let rafId = 0;
           let finished = false;
-
-          const finishVideo = () => {
+          const finish = () => {
             if (finished) return;
             finished = true;
             cancelAnimationFrame(rafId);
@@ -464,40 +439,23 @@ async function stitchSlidesIntoVideo(
             onProgress(Math.min(99, Math.round((completedDuration / totalDuration) * 100)));
             resolve();
           };
-
-          const tickVideo = () => {
+          const tick = () => {
             if (finished) return;
             if (video.ended) {
-              finishVideo();
+              finish();
               return;
             }
             if (!video.paused) {
-              drawBlurredBackgroundAndMedia(ctx, video, srcW, srcH, width, height, 1);
-              drawSlideCaption(ctx, width, height, slide.caption);
-
-              if (slides.length > 1) {
-                ctx.save();
-                ctx.fillStyle = "rgba(5, 8, 17, 0.65)";
-                ctx.fillRect(width - 116, 20, 96, 28);
-                ctx.fillStyle = "#FFFFFF";
-                ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                ctx.fillText(`Story ${i + 1}/${slides.length}`, width - 68, 34);
-                ctx.restore();
-              }
-
-              const currentTotal = completedDuration + video.currentTime;
-              onProgress(Math.min(99, Math.round((currentTotal / totalDuration) * 100)));
+              drawSlideFrame(ctx, video, srcW, srcH, width, height, 1, slide.caption);
+              onProgress(Math.min(99, Math.round(((completedDuration + video.currentTime) / totalDuration) * 100)));
             }
-            rafId = requestAnimationFrame(tickVideo);
+            rafId = requestAnimationFrame(tick);
           };
-
-          video.onended = () => finishVideo();
+          video.onended = () => finish();
           void video
             .play()
             .then(() => {
-              rafId = requestAnimationFrame(tickVideo);
+              rafId = requestAnimationFrame(tick);
             })
             .catch((err) => {
               cancelAnimationFrame(rafId);
@@ -508,18 +466,12 @@ async function stitchSlidesIntoVideo(
     }
   } finally {
     stopMusic();
-    if (voiceAudioEl) {
-      voiceAudioEl.pause();
-    }
-    if (recorder.state !== "inactive") {
-      recorder.stop();
-    }
+    if (voiceAudioEl) voiceAudioEl.pause();
+    if (recorder.state !== "inactive") recorder.stop();
   }
 
   const stitchedBlob = await recordingDone;
-  if (audioCtx) {
-    void audioCtx.close().catch(() => {});
-  }
+  if (audioCtx) void audioCtx.close().catch(() => {});
   onProgress(100);
 
   return {
@@ -537,22 +489,14 @@ async function prepareR2Upload(input: {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
   if (!token) throw new Error("Sign in to publish stories.");
-  const url = `${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`;
-  const response = await fetch(url, {
+  const response = await fetch(`${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body || typeof body.uploadUrl !== "string" || typeof body.videoId !== "string") {
-    throw new Error(
-      body && typeof body.error === "string"
-        ? body.error
-        : `Upload could not be prepared (${response.status}). Check your connection and try again.`,
-    );
+    throw new Error(body && typeof body.error === "string" ? body.error : `Upload could not be prepared (${response.status}).`);
   }
   return { uploadUrl: body.uploadUrl, videoId: body.videoId };
 }
@@ -561,22 +505,14 @@ async function finalizeR2Upload(videoId: string): Promise<void> {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
   if (!token) throw new Error("Sign in to publish stories.");
-  const url = `${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`;
-  const response = await fetch(url, {
+  const response = await fetch(`${SUPABASE_BASE_URL}/functions/v1/get-r2-upload-url`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ action: "finalize", videoId }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body || body.ok !== true) {
-    throw new Error(
-      body && typeof body.error === "string"
-        ? body.error
-        : "Your story uploaded, but we could not publish it yet.",
-    );
+    throw new Error(body && typeof body.error === "string" ? body.error : "Could not publish story yet.");
   }
 }
 
@@ -585,7 +521,10 @@ function UploadPage() {
   const [mode, setMode] = useState<UploadMode>("video");
   const [title, setTitle] = useState("");
   const [slides, setSlides] = useState<StorySlideItem[]>([]);
-  const [selectedTrack, setSelectedTrack] = useState<BuiltInTrackId>("chill-vibe");
+  const [selectedBeat, setSelectedBeat] = useState<string>("beat-1");
+  const [beatGenreFilter, setBeatGenreFilter] = useState<string>("All");
+  const [beatSearch, setBeatSearch] = useState("");
+  const [previewingBeatId, setPreviewingBeatId] = useState<string | null>(null);
   const [voiceoverUrl, setVoiceoverUrl] = useState<string | null>(null);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [originalConfirmed, setOriginalConfirmed] = useState(false);
@@ -598,22 +537,53 @@ function UploadPage() {
   const singleVideoInputRef = useRef<HTMLInputElement | null>(null);
   const stitchInputRef = useRef<HTMLInputElement | null>(null);
   const voiceRecorderRef = useRef<MediaRecorder | null>(null);
-  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const previewStopRef = useRef<(() => void) | null>(null);
+  const previewAudioCtxRef = useRef<AudioContext | null>(null);
 
   const isBusy = stage === "stitching" || stage === "preparing" || stage === "uploading" || stage === "finalizing";
 
+  const stopBeatPreview = useCallback(() => {
+    if (previewStopRef.current) {
+      previewStopRef.current();
+      previewStopRef.current = null;
+    }
+    if (previewAudioCtxRef.current) {
+      void previewAudioCtxRef.current.close().catch(() => {});
+      previewAudioCtxRef.current = null;
+    }
+    setPreviewingBeatId(null);
+  }, []);
+
+  useEffect(() => () => stopBeatPreview(), [stopBeatPreview]);
+
+  async function toggleBeatPreview(beatId: string) {
+    if (previewingBeatId === beatId) {
+      stopBeatPreview();
+      return;
+    }
+    stopBeatPreview();
+    if (beatId === "none") return;
+    const ctx = createSafeAudioContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") await ctx.resume();
+    previewAudioCtxRef.current = ctx;
+    previewStopRef.current = startBuiltInMusicLoop(ctx, ctx.destination, beatId);
+    setPreviewingBeatId(beatId);
+  }
+
   useEffect(() => {
     if (!user) return;
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     void supabase
       .from("videos")
       .select("id", { count: "exact", head: true })
       .eq("creator_id", user.id)
-      .gte("created_at", twentyFourHoursAgo)
+      .gte("created_at", since)
       .then(({ count: c }) => setUploadsToday(c ?? 0));
   }, [user]);
 
   const clearAllSlides = useCallback(() => {
+    stopBeatPreview();
     setSlides((prev) => {
       for (const s of prev) URL.revokeObjectURL(s.url);
       return [];
@@ -626,7 +596,7 @@ function UploadPage() {
     setError(null);
     if (singleVideoInputRef.current) singleVideoInputRef.current.value = "";
     if (stitchInputRef.current) stitchInputRef.current.value = "";
-  }, [voiceoverUrl]);
+  }, [stopBeatPreview, voiceoverUrl]);
 
   function switchMode(nextMode: UploadMode) {
     if (nextMode === mode || isBusy) return;
@@ -639,7 +609,6 @@ function UploadPage() {
     setPublishedVideoId(null);
     const selected = event.target.files?.[0];
     if (!selected) return;
-
     const typeOk =
       VIDEO_MIME_TYPES.includes(selected.type) ||
       VIDEO_EXTENSIONS.some((ext) => selected.name.toLowerCase().endsWith(ext));
@@ -647,20 +616,11 @@ function UploadPage() {
       setError("Only MP4 or MOV video files are allowed in Video Upload mode.");
       return;
     }
-
     try {
       const probed = await probeMediaFile(selected);
       setSlides((prev) => {
         for (const old of prev) URL.revokeObjectURL(old.url);
-        return [
-          {
-            id: `${Date.now()}-${Math.random()}`,
-            kind: "video",
-            file: selected,
-            url: probed.url,
-            durationSeconds: probed.durationSeconds,
-          },
-        ];
+        return [{ id: `${Date.now()}-${Math.random()}`, kind: "video", file: selected, url: probed.url, durationSeconds: probed.durationSeconds }];
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read video file.");
@@ -672,22 +632,18 @@ function UploadPage() {
     setPublishedVideoId(null);
     const selectedFiles = Array.from(event.target.files ?? []);
     if (selectedFiles.length === 0) return;
-
     const remainingSlots = MAX_STITCH_SLIDES - slides.length;
     if (remainingSlots <= 0) {
       setError(`You can stitch up to ${MAX_STITCH_SLIDES} photos or clips into one story.`);
       return;
     }
-
-    const toProcess = selectedFiles.slice(0, remainingSlots);
     const added: StorySlideItem[] = [];
-
-    for (const file of toProcess) {
+    for (const file of selectedFiles.slice(0, remainingSlots)) {
       const typeOk =
         MIXED_MIME_TYPES.includes(file.type) ||
         MIXED_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
       if (!typeOk) {
-        setError(`"${file.name}" is not supported. Pick photos (JPG/PNG) or videos (MP4/MOV) from your gallery.`);
+        setError(`"${file.name}" is not supported. Pick photos (JPG/PNG) or videos (MP4/MOV).`);
         continue;
       }
       try {
@@ -701,22 +657,11 @@ function UploadPage() {
           caption: "",
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not read one of your gallery files.");
+        setError(err instanceof Error ? err.message : "Could not read file.");
       }
     }
-
-    if (added.length > 0) {
-      setSlides((prev) => [...prev, ...added]);
-    }
+    if (added.length > 0) setSlides((prev) => [...prev, ...added]);
     if (stitchInputRef.current) stitchInputRef.current.value = "";
-  }
-
-  function updateSlideDuration(slideId: string, seconds: number) {
-    setSlides((prev) => prev.map((s) => (s.id === slideId ? { ...s, durationSeconds: seconds } : s)));
-  }
-
-  function updateSlideCaption(slideId: string, caption: string) {
-    setSlides((prev) => prev.map((s) => (s.id === slideId ? { ...s, caption } : s)));
   }
 
   function moveSlide(index: number, direction: -1 | 1) {
@@ -740,20 +685,18 @@ function UploadPage() {
   }
 
   async function toggleVoiceRecording() {
+    stopBeatPreview();
     if (recordingVoice) {
       voiceRecorderRef.current?.stop();
       setRecordingVoice(false);
       return;
     }
-
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
-      toast.error("Voice recording is not supported on this mobile browser.");
+      toast.error("Voice recording is not supported on this browser.");
       return;
     }
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      voiceStreamRef.current = stream;
       const recorder = new MediaRecorder(stream);
       const chunks: BlobPart[] = [];
       recorder.ondataavailable = (e) => {
@@ -764,52 +707,44 @@ function UploadPage() {
         if (voiceoverUrl) URL.revokeObjectURL(voiceoverUrl);
         setVoiceoverUrl(URL.createObjectURL(blob));
         for (const t of stream.getTracks()) t.stop();
-        voiceStreamRef.current = null;
-        toast.success("Voiceover recorded! It will play over your stitched story.");
+        toast.success("Voiceover recorded!");
       };
       voiceRecorderRef.current = recorder;
       recorder.start();
       setRecordingVoice(true);
     } catch {
-      toast.error("Allow microphone access in your phone settings to record a voiceover.");
+      toast.error("Allow microphone access to record a voiceover.");
     }
   }
 
-  const totalDurationSeconds = slides.reduce((acc, s) => acc + s.durationSeconds, 0);
-  const roundedTotalDuration = Math.max(0, Math.round(totalDurationSeconds));
+  const filteredBeats = useMemo(() => {
+    const q = beatSearch.trim().toLowerCase();
+    return BUILT_IN_BEATS.filter((beat) => {
+      if (beat.id === "none") return true;
+      const matchesGenre = beatGenreFilter === "All" || beat.genre === beatGenreFilter;
+      const matchesQuery = !q || beat.label.toLowerCase().includes(q) || beat.genre.toLowerCase().includes(q);
+      return matchesGenre && matchesQuery;
+    });
+  }, [beatGenreFilter, beatSearch]);
+
+  const activeBeatObj = BUILT_IN_BEATS.find((b) => b.id === selectedBeat) ?? BUILT_IN_BEATS[0]!;
+  const roundedTotalDuration = Math.max(0, Math.round(slides.reduce((acc, s) => acc + s.durationSeconds, 0)));
   const isMonetizedEligible = roundedTotalDuration >= MIN_VIDEO_DURATION_SECONDS;
   const secondsNeeded = Math.max(0, MIN_VIDEO_DURATION_SECONDS - roundedTotalDuration);
   const monetizationPct = Math.min(100, Math.round((roundedTotalDuration / MIN_VIDEO_DURATION_SECONDS) * 100));
 
   async function publishStory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    stopBeatPreview();
     setError(null);
 
-    if (!user) {
-      setError("Sign in to publish.");
-      return;
-    }
-    if (!title.trim()) {
-      setError("Give your story or video a catchy title first.");
-      toast.error("Add a title first.");
-      return;
-    }
-    if (slides.length === 0) {
-      setError(mode === "video" ? "Select a video file first." : "Select photos or clips from your gallery first.");
-      return;
-    }
-    if (!originalConfirmed) {
-      setError("Please tick the Original Content & No Copyright Music box before publishing.");
-      toast.error("Confirm original content & no copyright music first.");
-      return;
-    }
+    if (!user) return setError("Sign in to publish.");
+    if (!title.trim()) return setError("Give your story or video a catchy title first.");
+    if (slides.length === 0) return setError("Select photos or a video first.");
+    if (!originalConfirmed) return setError("Please tick the Original Content & No Copyright Music box.");
     if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
-      setError(`You can publish up to ${MAX_UPLOADS_PER_24_HOURS} posts every 24 hours.`);
-      return;
+      return setError(`You can publish up to ${MAX_UPLOADS_PER_24_HOURS} posts every 24 hours.`);
     }
-
-    const activeTrack: BuiltInTrackId = mode === "stitch" ? selectedTrack : "none";
-    const activeVoice = mode === "stitch" ? voiceoverUrl : null;
 
     let finalFile: File;
     let finalDuration: number;
@@ -818,13 +753,17 @@ function UploadPage() {
       setStage("stitching");
       setProgress(0);
       try {
-        const stitched = await stitchSlidesIntoVideo(slides, activeTrack, activeVoice, (pct) => setProgress(pct));
+        const stitched = await stitchSlidesIntoVideo(
+          slides,
+          mode === "stitch" ? selectedBeat : "none",
+          mode === "stitch" ? voiceoverUrl : null,
+          (pct) => setProgress(pct),
+        );
         finalFile = stitched.file;
         finalDuration = stitched.totalDurationSeconds;
       } catch (err) {
         setStage("idle");
-        setError(err instanceof Error ? err.message : "Could not process your video.");
-        return;
+        return setError(err instanceof Error ? err.message : "Could not process video.");
       }
     } else {
       finalFile = slides[0]!.file;
@@ -834,22 +773,20 @@ function UploadPage() {
     const failure = validateUpload(finalFile.size, finalDuration, uploadsToday);
     if (failure) {
       setStage("idle");
-      setError(
+      return setError(
         failure === "file-too-large"
-          ? `File is ${formatBytes(finalFile.size)} (max 25 MB). Try a shorter video or remove one slide.`
+          ? `File is ${formatBytes(finalFile.size)} (max 25 MB).`
           : failure === "duration-too-short"
-            ? "Could not read a valid duration."
-            : `You have reached your ${MAX_UPLOADS_PER_24_HOURS} posts per 24h limit.`,
+            ? "Invalid duration."
+            : `Daily upload limit (${MAX_UPLOADS_PER_24_HOURS}) reached.`,
       );
-      return;
     }
 
     setStage("preparing");
     setProgress(20);
-
-    let prepareResult: { uploadUrl: string; videoId: string };
+    let prep: { uploadUrl: string; videoId: string };
     try {
-      prepareResult = await prepareR2Upload({
+      prep = await prepareR2Upload({
         title: title.trim(),
         durationSeconds: Math.max(1, Math.round(finalDuration)),
         fileSizeBytes: Math.round(finalFile.size),
@@ -857,42 +794,35 @@ function UploadPage() {
       });
     } catch (err) {
       setStage("idle");
-      setError(err instanceof Error ? err.message : "Could not prepare upload.");
-      return;
+      return setError(err instanceof Error ? err.message : "Could not prepare upload.");
     }
 
     setStage("uploading");
     setProgress(55);
-
     try {
-      const putResponse = await fetch(prepareResult.uploadUrl, {
+      const putRes = await fetch(prep.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": "video/mp4" },
         body: finalFile,
       });
-      if (!putResponse.ok) {
-        throw new Error(`Storage upload failed (${putResponse.status}).`);
-      }
+      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status}).`);
     } catch (err) {
       setStage("idle");
-      setError(err instanceof Error ? err.message : "Could not upload file.");
-      return;
+      return setError(err instanceof Error ? err.message : "Could not upload file.");
     }
 
     setStage("finalizing");
     setProgress(85);
-
     try {
-      await finalizeR2Upload(prepareResult.videoId);
+      await finalizeR2Upload(prep.videoId);
     } catch (err) {
       setStage("idle");
-      setError(err instanceof Error ? err.message : "Could not publish.");
-      return;
+      return setError(err instanceof Error ? err.message : "Could not publish.");
     }
 
     setProgress(100);
     setStage("done");
-    setPublishedVideoId(prepareResult.videoId);
+    setPublishedVideoId(prep.videoId);
     setUploadsToday((prev) => prev + 1);
     toast.success("Published! Your story is now live on Stitchly.");
   }
@@ -907,7 +837,7 @@ function UploadPage() {
             </span>
             <h1 className="mt-2 text-2xl font-black tracking-tight">Create &amp; Get Paid</h1>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-              Upload a full video or stitch <strong>5 gallery photos</strong> together to reach <strong>1 minute (1:00+)</strong> and unlock 5s skippable ad payouts.
+              Upload a full video or stitch <strong>5 gallery photos</strong> with <strong>100 copyright-free beats</strong> to hit <strong>1 minute (1:00+)</strong> and earn from 5s skippable ads.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -921,7 +851,6 @@ function UploadPage() {
         </div>
       </div>
 
-      {/* Clear 2-Section Mode Switcher */}
       <div className="mb-6 grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-sm">
         <button
           type="button"
@@ -929,7 +858,7 @@ function UploadPage() {
           disabled={isBusy}
           className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-extrabold transition-all sm:text-sm ${
             mode === "video"
-              ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25"
+              ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md"
               : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
           }`}
         >
@@ -943,7 +872,7 @@ function UploadPage() {
           disabled={isBusy}
           className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-extrabold transition-all sm:text-sm ${
             mode === "stitch"
-              ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25"
+              ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md"
               : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
           }`}
         >
@@ -966,7 +895,7 @@ function UploadPage() {
           <h2 className="text-xl font-bold">Your story is live on Stitchly!</h2>
           <p className="text-sm text-muted-foreground">
             {isMonetizedEligible
-              ? "Your 1-minute+ story qualifies for the 5-second skippable ad. Share it with your Facebook friends to start earning!"
+              ? "Your 1-minute+ story qualifies for the 5-second skippable ad. Share it on Facebook to start earning!"
               : "Published as a Standard story under 1 minute. Post 1:00+ next time to earn ad payouts."}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -994,11 +923,7 @@ function UploadPage() {
             <Label htmlFor="story-title">{mode === "video" ? "Video title *" : "Stitched story title *"}</Label>
             <Input
               id="story-title"
-              placeholder={
-                mode === "video"
-                  ? "e.g. My full 1-minute campus story 👀"
-                  : "e.g. 5 moments from my day in Jeffreys Bay 📸"
-              }
+              placeholder={mode === "video" ? "e.g. My full 1-minute campus story" : "e.g. 5 moments from my day in J-Bay"}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               disabled={isBusy}
@@ -1023,25 +948,18 @@ function UploadPage() {
               />
               {slides.length > 0 && slides[0] && (
                 <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">
-                      {slides[0].file.name} · {formatBytes(slides[0].file.size)} · {durationToText(roundedTotalDuration)}
-                    </span>
-                    {slides[0].file.size > MAX_VIDEO_BYTES && (
-                      <Badge variant="outline">Will auto-compress in HD</Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    {isMonetizedEligible ? (
-                      <span className="flex items-center gap-1.5 font-bold text-emerald-500">
-                        <BadgeCheck className="size-4" /> 1-minute+ video — Eligible for 5s skippable ad payouts!
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5 font-semibold text-amber-500">
-                        <Info className="size-4" /> Under 1:00 ({durationToText(roundedTotalDuration)}) — Publishes as Standard (non-monetized)
-                      </span>
-                    )}
-                  </div>
+                  <p className="font-semibold">
+                    {slides[0].file.name} · {formatBytes(slides[0].file.size)} · {durationToText(roundedTotalDuration)}
+                  </p>
+                  {isMonetizedEligible ? (
+                    <p className="flex items-center gap-1.5 font-bold text-emerald-500">
+                      <BadgeCheck className="size-4" /> 1-minute+ video — Eligible for 5s skippable ad payouts!
+                    </p>
+                  ) : (
+                    <p className="flex items-center gap-1.5 font-semibold text-amber-500">
+                      <Info className="size-4" /> Under 1:00 ({durationToText(roundedTotalDuration)}) — Publishes as Standard
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1052,48 +970,46 @@ function UploadPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="gallery-media" className="flex items-center gap-1.5">
-                    <ImagePlus className="size-4 text-primary" /> Pick photos or short clips from gallery (up to {MAX_STITCH_SLIDES}) *
+                    <ImagePlus className="size-4 text-primary" /> Pick photos or clips (up to {MAX_STITCH_SLIDES}) *
                   </Label>
                   <span className="text-xs font-semibold text-muted-foreground">
                     Total: {durationToText(roundedTotalDuration)}
                   </span>
                 </div>
 
-                <div>
-                  <input
-                    ref={stitchInputRef}
-                    id="gallery-media"
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.mov"
-                    onChange={(e) => void handleStitchFilesAdded(e)}
-                    disabled={isBusy || slides.length >= MAX_STITCH_SLIDES}
-                    className="hidden"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => stitchInputRef.current?.click()}
-                    disabled={isBusy || slides.length >= MAX_STITCH_SLIDES}
-                    className="w-full justify-center gap-2 rounded-xl border-dashed py-6 text-sm"
-                  >
-                    <ImagePlus className="size-5 text-primary" />
-                    {slides.length === 0
-                      ? "Tap to select 5 photos from your gallery"
-                      : `Add more photos or clips (${slides.length}/${MAX_STITCH_SLIDES})`}
-                  </Button>
-                </div>
+                <input
+                  ref={stitchInputRef}
+                  id="gallery-media"
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.mov"
+                  onChange={(e) => void handleStitchFilesAdded(e)}
+                  disabled={isBusy || slides.length >= MAX_STITCH_SLIDES}
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => stitchInputRef.current?.click()}
+                  disabled={isBusy || slides.length >= MAX_STITCH_SLIDES}
+                  className="w-full justify-center gap-2 rounded-xl border-dashed py-6 text-sm"
+                >
+                  <ImagePlus className="size-5 text-primary" />
+                  {slides.length === 0
+                    ? "Tap to select 5 photos from your gallery"
+                    : `Add more photos or clips (${slides.length}/${MAX_STITCH_SLIDES})`}
+                </Button>
 
                 {slides.length > 0 && (
                   <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       {isMonetizedEligible ? (
                         <span className="flex items-center gap-1.5 font-bold text-emerald-500">
-                          <BadgeCheck className="size-4" /> 1-minute goal reached ({durationToText(roundedTotalDuration)}) — Eligible for 5s skippable ad payouts!
+                          <BadgeCheck className="size-4" /> 1-minute goal reached ({durationToText(roundedTotalDuration)}) — Eligible for 5s ad payouts!
                         </span>
                       ) : (
                         <span className="flex items-center gap-1.5 font-semibold text-amber-500">
-                          <Info className="size-4" /> Add {secondsNeeded}s more ({durationToText(roundedTotalDuration)} / 1:00) — tip: 5 photos at 12s each = 1:00!
+                          <Info className="size-4" /> Add {secondsNeeded}s more ({durationToText(roundedTotalDuration)} / 1:00)
                         </span>
                       )}
                       <span className="font-bold text-muted-foreground">{monetizationPct}%</span>
@@ -1103,115 +1019,72 @@ function UploadPage() {
                 )}
 
                 {slides.length > 0 && (
-                  <div className="space-y-2.5 pt-1">
-                    <p className="text-xs font-semibold text-muted-foreground">
-                      Stitched slides ({slides.length} {slides.length === 1 ? "slide" : "slides"} in order):
-                    </p>
-                    <div className="grid gap-2.5">
-                      {slides.map((slide, idx) => (
-                        <div
-                          key={slide.id}
-                          className="space-y-2 rounded-xl border border-border bg-background/80 p-3 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">
-                                {idx + 1}
-                              </span>
-                              {slide.kind === "photo" ? (
-                                <img
-                                  src={slide.url}
-                                  alt={`Slide ${idx + 1}`}
-                                  className="size-10 shrink-0 rounded-md border border-border object-cover"
-                                />
-                              ) : (
-                                <div className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-muted">
-                                  <Film className="size-4 text-primary" />
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold">{slide.file.name}</p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {slide.kind === "photo" ? "Photo slide" : "Video clip"} · {durationToText(slide.durationSeconds)}
-                                </p>
+                  <div className="space-y-2 pt-1">
+                    {slides.map((slide, idx) => (
+                      <div key={slide.id} className="space-y-2 rounded-xl border border-border bg-background/80 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">
+                              {idx + 1}
+                            </span>
+                            {slide.kind === "photo" ? (
+                              <img src={slide.url} alt="" className="size-10 shrink-0 rounded-md border border-border object-cover" />
+                            ) : (
+                              <div className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-muted">
+                                <Film className="size-4 text-primary" />
                               </div>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-1">
-                              {slide.kind === "photo" && (
-                                <div className="mr-1 flex items-center gap-1">
-                                  {[8, 12, 15].map((sec) => (
-                                    <button
-                                      key={sec}
-                                      type="button"
-                                      onClick={() => updateSlideDuration(slide.id, sec)}
-                                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                        slide.durationSeconds === sec
-                                          ? "bg-primary text-primary-foreground"
-                                          : "bg-muted text-muted-foreground hover:text-foreground"
-                                      }`}
-                                    >
-                                      {sec}s
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                disabled={isBusy || idx === 0}
-                                onClick={() => moveSlide(idx, -1)}
-                                aria-label="Move up"
-                                className="size-7"
-                              >
-                                <ArrowUp className="size-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                disabled={isBusy || idx === slides.length - 1}
-                                onClick={() => moveSlide(idx, 1)}
-                                aria-label="Move down"
-                                className="size-7"
-                              >
-                                <ArrowDown className="size-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                disabled={isBusy}
-                                onClick={() => removeSlide(slide.id)}
-                                aria-label="Remove slide"
-                                className="size-7 text-muted-foreground hover:text-destructive"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold">{slide.file.name}</p>
+                              <p className="text-[11px] text-muted-foreground">{durationToText(slide.durationSeconds)}</p>
                             </div>
                           </div>
 
-                          <Input
-                            placeholder={`Optional caption text on slide ${idx + 1}...`}
-                            value={slide.caption ?? ""}
-                            onChange={(e) => updateSlideCaption(slide.id, e.target.value)}
-                            disabled={isBusy}
-                            maxLength={70}
-                            className="h-8 text-xs"
-                          />
+                          <div className="flex shrink-0 items-center gap-1">
+                            {slide.kind === "photo" &&
+                              [8, 12, 15].map((sec) => (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() =>
+                                    setSlides((prev) =>
+                                      prev.map((s) => (s.id === slide.id ? { ...s, durationSeconds: sec } : s)),
+                                    )
+                                  }
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                    slide.durationSeconds === sec ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              ))}
+                            <Button type="button" size="icon" variant="ghost" disabled={isBusy || idx === 0} onClick={() => moveSlide(idx, -1)} className="size-7">
+                              <ArrowUp className="size-3.5" />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" disabled={isBusy || idx === slides.length - 1} onClick={() => moveSlide(idx, 1)} className="size-7">
+                              <ArrowDown className="size-3.5" />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" disabled={isBusy} onClick={() => removeSlide(slide.id)} className="size-7 text-destructive">
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
                         </div>
-                      ))}
-                    </div>
+
+                        <Input
+                          placeholder={`Optional caption on slide ${idx + 1}...`}
+                          value={slide.caption ?? ""}
+                          onChange={(e) =>
+                            setSlides((prev) => prev.map((s) => (s.id === slide.id ? { ...s, caption: e.target.value } : s)))
+                          }
+                          disabled={isBusy}
+                          maxLength={70}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    ))}
 
                     {slides.length < MAX_STITCH_SLIDES && !isBusy && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => stitchInputRef.current?.click()}
-                        className="gap-1.5 rounded-full text-xs"
-                      >
+                      <Button type="button" size="sm" variant="outline" onClick={() => stitchInputRef.current?.click()} className="gap-1.5 rounded-full text-xs">
                         <Plus className="size-3.5" /> Add another photo or clip
                       </Button>
                     )}
@@ -1221,31 +1094,79 @@ function UploadPage() {
 
               {slides.length > 0 && (
                 <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
-                  <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label className="flex items-center gap-1.5 text-xs font-bold">
-                      <Music className="size-3.5 text-primary" /> Add Built-In Non-Copyright Sound
+                      <Music className="size-3.5 text-primary" /> 100 Copyright-Free Beats Library
                     </Label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {BUILT_IN_TRACKS.map((track) => (
-                        <Button
-                          key={track.id}
-                          type="button"
-                          size="sm"
-                          variant={selectedTrack === track.id ? "default" : "outline"}
-                          onClick={() => setSelectedTrack(track.id)}
-                          disabled={isBusy}
-                          className="h-7 rounded-full px-3 text-xs"
+                    <Badge variant="outline" className="text-[11px]">
+                      Selected: {activeBeatObj.label}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {["All", "Mzansi Log Drum", "Afrobeats Bounce", "Lo-Fi Vlog", "Chill Keys", "Upbeat Story"].map((genre) => (
+                      <button
+                        key={genre}
+                        type="button"
+                        onClick={() => setBeatGenreFilter(genre)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          beatGenreFilter === genre ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"
+                        }`}
+                      >
+                        {genre}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                    <Input
+                      placeholder="Search 100 copyright-free beats..."
+                      value={beatSearch}
+                      onChange={(e) => setBeatSearch(e.target.value)}
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-border bg-background/80 p-1.5">
+                    {filteredBeats.map((beat) => {
+                      const isSelected = selectedBeat === beat.id;
+                      const isPlaying = previewingBeatId === beat.id;
+                      return (
+                        <div
+                          key={beat.id}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
+                            isSelected ? "bg-primary/15 font-bold" : "hover:bg-muted/70"
+                          }`}
                         >
-                          {track.label}
-                        </Button>
-                      ))}
-                    </div>
+                          <button type="button" onClick={() => setSelectedBeat(beat.id)} className="min-w-0 flex-1 text-left">
+                            <p className="truncate">{beat.label}</p>
+                            {beat.id !== "none" && (
+                              <p className="text-[10px] font-normal text-muted-foreground">
+                                {beat.genre} · {beat.bpm} BPM · Copyright-Free
+                              </p>
+                            )}
+                          </button>
+                          {beat.id !== "none" && (
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant={isPlaying ? "default" : "ghost"}
+                              onClick={() => void toggleBeatPreview(beat.id)}
+                              className="size-7 shrink-0 rounded-full"
+                            >
+                              {isPlaying ? <Square className="size-3 fill-current" /> : <Play className="size-3 fill-current" />}
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <Volume2 className="size-3.5 text-primary" />
-                      {voiceoverUrl ? "Voiceover attached ✓" : "Or record your own voice telling the story:"}
+                      {voiceoverUrl ? "Voiceover attached ✓" : "Or record your own voice:"}
                     </span>
                     <div className="flex items-center gap-2">
                       <Button
@@ -1258,11 +1179,11 @@ function UploadPage() {
                       >
                         {recordingVoice ? (
                           <>
-                            <Square className="size-3 fill-current" /> Stop recording
+                            <Square className="size-3 fill-current" /> Stop
                           </>
                         ) : (
                           <>
-                            <Mic className="size-3.5" /> {voiceoverUrl ? "Re-record voice" : "Record voiceover"}
+                            <Mic className="size-3.5" /> {voiceoverUrl ? "Re-record" : "Record voice"}
                           </>
                         )}
                       </Button>
@@ -1273,7 +1194,7 @@ function UploadPage() {
                             URL.revokeObjectURL(voiceoverUrl);
                             setVoiceoverUrl(null);
                           }}
-                          className="text-xs text-muted-foreground underline hover:text-foreground"
+                          className="text-xs text-muted-foreground underline"
                         >
                           Remove
                         </button>
@@ -1285,10 +1206,7 @@ function UploadPage() {
             </>
           )}
 
-          <label
-            htmlFor="original-content-check"
-            className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed"
-          >
+          <label htmlFor="original-content-check" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5 text-xs leading-relaxed">
             <input
               id="original-content-check"
               type="checkbox"
@@ -1301,23 +1219,18 @@ function UploadPage() {
               <strong className="flex items-center gap-1 text-foreground">
                 <ShieldCheck className="size-3.5 text-emerald-500" /> Original Content &amp; No Copyright Music *
               </strong>
-              I confirm this content is my own original work with original audio or Stitchly&apos;s built-in non-copyright beats —{" "}
-              <strong>no copyrighted music, radio songs, or reposted videos</strong>.
+              I confirm this content is my own original work with original audio or Stitchly&apos;s 100 built-in copyright-free beats.
             </span>
           </label>
 
           {isBusy && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 animate-spin text-primary" />
-                  {stage === "stitching" &&
-                    (mode === "stitch"
-                      ? `Stitching ${slides.length} slides with sound into 1 video...`
-                      : "Optimizing video in HD (under 25 MB)...")}
+                <span>
+                  {stage === "stitching" && "Stitching story slides..."}
                   {stage === "preparing" && "Preparing upload..."}
                   {stage === "uploading" && "Uploading to Stitchly..."}
-                  {stage === "finalizing" && "Publishing to feed..."}
+                  {stage === "finalizing" && "Publishing..."}
                 </span>
                 <span>{progress}%</span>
               </div>
@@ -1329,7 +1242,7 @@ function UploadPage() {
             <Button
               type="submit"
               disabled={isBusy || slides.length === 0 || recordingVoice}
-              className="gap-2 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 px-6 text-white shadow-md shadow-blue-500/20 hover:from-blue-700 hover:to-sky-600"
+              className="gap-2 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 px-6 text-white"
             >
               {mode === "stitch" ? <Film className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
               {isBusy
@@ -1347,9 +1260,7 @@ function UploadPage() {
 
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              Videos and stitched stories 1 minute (60s) or longer unlock the 5-second skippable ad and earn 70% of ad revenue paid via SA bank EFT.
-            </span>
+            <span>Stitched stories 1 minute (60s+) unlock the 5s skippable ad and earn 70% via SA bank EFT.</span>
           </p>
         </form>
       )}
