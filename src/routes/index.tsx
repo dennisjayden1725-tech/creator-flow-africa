@@ -40,6 +40,24 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+function formatStoryDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const formattedDate = new Intl.DateTimeFormat("en-ZA", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return `Just now · ${formattedDate}`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago · ${formattedDate}`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago · ${formattedDate}`;
+  return formattedDate;
+}
+
 function computeTrendingScore(row: Tables<"videos">): number {
   const likes = row.like_count ?? 0;
   const views = row.view_count ?? 0;
@@ -137,7 +155,9 @@ function FeedPreviewCard({
               @{video.creator_username}
             </Link>
             <p className="mt-1 max-w-sm text-sm leading-5 text-white/90">{video.title}</p>
-            <p className="mt-1.5 text-xs text-white/70">{formatViews(row.view_count)} views</p>
+            <p className="mt-1.5 text-xs text-white/75">
+              {formatViews(row.view_count)} views · {formatStoryDate(row.created_at)}
+            </p>
             <div className="mt-3 flex items-center gap-2">
               <Button asChild size="sm" variant="secondary" className="gap-1.5">
                 <Link to="/watch/$videoId" params={{ videoId: video.id }} search={{ t: hasFullVideo ? 30 : 0 }}>
@@ -366,23 +386,28 @@ function FeedPage() {
               <p className="text-sm text-muted-foreground">No storytellers yet. Post the first stitched story!</p>
             ) : (
               <ul className="grid gap-4">
-                {videos.slice(0, 6).map((video, idx) => (
-                  <li key={video.id} className="flex items-center gap-3">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-secondary font-bold text-secondary-foreground">
-                      {video.creator_username.slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() => scrollToSlide(idx)}
-                        className="block truncate text-left text-sm font-semibold hover:underline"
-                      >
-                        @{video.creator_username}
-                      </button>
-                      <p className="truncate text-xs text-muted-foreground">{video.title}</p>
-                    </div>
-                  </li>
-                ))}
+                {videos.slice(0, 6).map((video, idx) => {
+                  const row = sortedRows[idx];
+                  return (
+                    <li key={video.id} className="flex items-center gap-3">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-secondary font-bold text-secondary-foreground">
+                        {video.creator_username.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => scrollToSlide(idx)}
+                          className="block truncate text-left text-sm font-semibold hover:underline"
+                        >
+                          @{video.creator_username}
+                        </button>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {video.title} {row ? `· ${formatStoryDate(row.created_at)}` : ""}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
