@@ -64,20 +64,22 @@ function StitchlyLogoMark({ className = "size-12" }: { className?: string }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-label="Stitchly logo">
       <defs>
-        <linearGradient id="stitchGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id="frameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#3B82F6" />
           <stop offset="50%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#0EA5E9" />
         </linearGradient>
-        <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id="threadGrad" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#FDE047" />
+          <stop offset="50%" stopColor="#FBBF24" />
           <stop offset="100%" stopColor="#F97316" />
         </linearGradient>
         <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#1E3A8A" stopOpacity="0.85" />
+          <stop offset="0%" stopColor="#1E3A8A" stopOpacity="0.9" />
           <stop offset="100%" stopColor="#050811" stopOpacity="1" />
         </radialGradient>
       </defs>
+
       <rect width="512" height="512" rx="124" fill="url(#bgGlow)" />
       <rect
         x="10"
@@ -86,31 +88,52 @@ function StitchlyLogoMark({ className = "size-12" }: { className?: string }) {
         height="492"
         rx="116"
         fill="none"
-        stroke="url(#stitchGrad)"
-        strokeWidth="18"
-        strokeOpacity="0.55"
+        stroke="url(#frameGrad)"
+        strokeWidth="16"
+        strokeOpacity="0.5"
+      />
+
+      <rect
+        x="82"
+        y="112"
+        width="164"
+        height="288"
+        rx="28"
+        fill="#0B132B"
+        stroke="url(#frameGrad)"
+        strokeWidth="22"
       />
       <rect
-        x="96"
-        y="136"
-        width="176"
-        height="240"
-        rx="34"
-        fill="none"
-        stroke="url(#stitchGrad)"
-        strokeWidth="36"
+        x="266"
+        y="112"
+        width="164"
+        height="288"
+        rx="28"
+        fill="#0B132B"
+        stroke="url(#frameGrad)"
+        strokeWidth="22"
       />
-      <rect
-        x="240"
-        y="136"
-        width="176"
-        height="240"
-        rx="34"
-        fill="none"
-        stroke="url(#stitchGrad)"
-        strokeWidth="36"
-      />
-      <polygon points="228,210 228,302 308,256" fill="url(#playGrad)" />
+
+      <polygon points="142,216 142,296 206,256" fill="#38BDF8" fillOpacity="0.85" />
+
+      <circle cx="348" cy="256" r="32" fill="none" stroke="#38BDF8" strokeWidth="14" strokeOpacity="0.85" />
+      <circle cx="348" cy="256" r="10" fill="#FBBF24" />
+
+      {[156, 206, 256, 306, 356].map((y) => (
+        <g key={y}>
+          <circle cx="218" cy={y} r="8" fill="#050811" stroke="#FBBF24" strokeWidth="4" />
+          <circle cx="294" cy={y} r="8" fill="#050811" stroke="#FBBF24" strokeWidth="4" />
+          <line
+            x1="218"
+            y1={y}
+            x2="294"
+            y2={y}
+            stroke="url(#threadGrad)"
+            strokeWidth="13"
+            strokeLinecap="round"
+          />
+        </g>
+      ))}
     </svg>
   );
 }
@@ -499,10 +522,8 @@ export function LoopShell({ children }: LoopShellProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground selection:bg-primary/25">
-      {/* Top gradient accent line */}
       <div className="fixed inset-x-0 top-0 z-50 h-0.5 bg-gradient-to-r from-blue-600 via-sky-400 to-amber-400" />
 
-      {/* Desktop Left Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border/80 bg-card/75 px-5 py-6 backdrop-blur-xl lg:flex">
         <Link
           to="/"
@@ -549,7 +570,6 @@ export function LoopShell({ children }: LoopShellProps) {
           )}
         </nav>
 
-        {/* Light / Dark Mode Switcher Card */}
         <div className="mt-6 rounded-2xl border border-border/80 bg-muted/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-muted-foreground">
@@ -569,7 +589,6 @@ export function LoopShell({ children }: LoopShellProps) {
           </div>
         </div>
 
-        {/* Desktop Account & Log Out */}
         <div className="mt-auto border-t border-border/80 pt-5">
           {user ? (
             <div className="space-y-3">
@@ -600,7 +619,6 @@ export function LoopShell({ children }: LoopShellProps) {
         </div>
       </aside>
 
-      {/* Main Content Column */}
       <div className="min-h-screen lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-1.5 border-b border-border/80 bg-background/85 px-2.5 backdrop-blur-xl sm:gap-2 sm:px-7">
           <Link to="/" onClick={handleLogoClick} className="flex shrink-0 items-center gap-2 lg:hidden">
@@ -618,7 +636,6 @@ export function LoopShell({ children }: LoopShellProps) {
               <span>1m+ original stories unlock 5s skippable ads</span>
             </div>
 
-            {/* Light / Dark Mode Toggle Button */}
             <Button
               type="button"
               size="icon"
@@ -633,7 +650,6 @@ export function LoopShell({ children }: LoopShellProps) {
 
             <NotificationBell />
 
-            {/* Dedicated Mobile Sign In / Log Out Button in Top Bar */}
             {user ? (
               <Button
                 type="button"
@@ -676,7 +692,6 @@ export function LoopShell({ children }: LoopShellProps) {
           </p>
         </footer>
 
-        {/* Dedicated 4-Tab Mobile Bottom Bar (For You, Stitch & Post, Studio, Sign In / Log Out) */}
         <nav
           aria-label="Mobile navigation"
           className="mobile-safe-bottom fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 border-t border-border/80 bg-background/90 px-2 pt-1.5 backdrop-blur-xl lg:hidden"
