@@ -3,18 +3,22 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Bell,
   CheckCheck,
-  Clapperboard,
   Compass,
   Heart,
+  LogIn,
   LogOut,
   MessageCircle,
+  Moon,
   Play,
   Search,
+  Sparkles,
+  Sun,
   Upload,
   UserRound,
   Wallet,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +48,8 @@ type LoopNotification = {
   created_at: string;
 };
 
+const THEME_STORAGE_KEY = "stitchly-theme-mode";
+
 function formatTimeAgo(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return "just now";
@@ -68,21 +74,21 @@ function StitchlyLogoMark({ className = "size-12" }: { className?: string }) {
           <stop offset="100%" stopColor="#F97316" />
         </linearGradient>
         <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#1E3A8A" stopOpacity="0.65" />
+          <stop offset="0%" stopColor="#1E3A8A" stopOpacity="0.85" />
           <stop offset="100%" stopColor="#050811" stopOpacity="1" />
         </radialGradient>
       </defs>
-      <rect width="512" height="512" rx="116" fill="url(#bgGlow)" />
+      <rect width="512" height="512" rx="124" fill="url(#bgGlow)" />
       <rect
         x="10"
         y="10"
         width="492"
         height="492"
-        rx="108"
+        rx="116"
         fill="none"
         stroke="url(#stitchGrad)"
         strokeWidth="18"
-        strokeOpacity="0.45"
+        strokeOpacity="0.55"
       />
       <rect
         x="96"
@@ -186,7 +192,7 @@ function CreatorSearchBar() {
           }}
           placeholder="Search @creator or story..."
           aria-label="Search creators or stories"
-          className="h-9 rounded-full bg-muted/60 pl-9 pr-8 text-xs sm:text-sm"
+          className="h-9 rounded-full border-border/80 bg-muted/60 pl-9 pr-8 text-xs shadow-inner sm:text-sm"
         />
         {query && (
           <button
@@ -204,7 +210,7 @@ function CreatorSearchBar() {
       </div>
 
       {open && query.trim().length > 0 && (
-        <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl">
+        <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl">
           {searching ? (
             <p className="py-5 text-center text-xs text-muted-foreground">Searching creators...</p>
           ) : results.length === 0 ? (
@@ -222,16 +228,14 @@ function CreatorSearchBar() {
                         key={creator.creator_username}
                         type="button"
                         onClick={() => goToVideo(creator.id)}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left hover:bg-accent"
                       >
                         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-extrabold text-primary">
                           {creator.creator_username.slice(0, 1).toUpperCase()}
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-bold">@{creator.creator_username}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            Latest: {creator.title}
-                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">Latest: {creator.title}</p>
                         </div>
                       </button>
                     ))}
@@ -247,7 +251,7 @@ function CreatorSearchBar() {
                       key={item.id}
                       type="button"
                       onClick={() => goToVideo(item.id)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left hover:bg-accent"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold">{item.title}</p>
@@ -303,7 +307,7 @@ function NotificationBell() {
           setItems(data as LoopNotification[]);
         }
       } catch {
-        // Ignore if table not yet created
+        /* ignore if table not yet created */
       } finally {
         if (active) setLoading(false);
       }
@@ -357,7 +361,7 @@ function NotificationBell() {
         aria-label="Notifications"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="relative size-9 rounded-full"
+        className="relative size-9 rounded-full border border-border/60 bg-muted/40"
       >
         <Bell className="size-4" />
         {unreadCount > 0 && (
@@ -368,7 +372,7 @@ function NotificationBell() {
       </Button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl sm:w-96">
+        <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl sm:w-96">
           <div className="flex items-center justify-between border-b border-border px-2 pb-2 pt-1">
             <p className="text-sm font-bold">Notifications</p>
             {unreadCount > 0 && (
@@ -395,7 +399,7 @@ function NotificationBell() {
                   key={item.id}
                   type="button"
                   onClick={() => void handleNotificationClick(item)}
-                  className={`flex w-full items-start gap-2.5 rounded-lg p-2 text-left text-xs transition-colors hover:bg-accent ${
+                  className={`flex w-full items-start gap-2.5 rounded-xl p-2 text-left text-xs transition-colors hover:bg-accent ${
                     !item.is_read ? "bg-primary/10" : ""
                   }`}
                 >
@@ -444,9 +448,34 @@ export function LoopShell({ children }: LoopShellProps) {
   const { user } = useLoopAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [isDark, setIsDark] = useState(true);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      const shouldBeDark = saved ? saved === "dark" : true;
+      setIsDark(shouldBeDark);
+      document.documentElement.classList.toggle("dark", shouldBeDark);
+    } catch {
+      document.documentElement.classList.add("dark");
+    }
+  }, []);
+
+  function toggleTheme() {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle("dark", nextDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextDark ? "dark" : "light");
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function signOut() {
     await supabase.auth.signOut();
+    toast.success("Signed out of Stitchly.");
+    void navigate({ to: "/" });
   }
 
   function handleLogoClick(event: React.MouseEvent<HTMLAnchorElement>) {
@@ -465,44 +494,53 @@ export function LoopShell({ children }: LoopShellProps) {
   const navigation = [
     { to: "/" as const, label: "For you", icon: Compass },
     { to: "/upload" as const, label: "Stitch & Post", icon: Upload },
-    { to: "/dashboard" as const, label: "Creator studio", icon: Wallet },
+    { to: "/dashboard" as const, label: "Studio", icon: Wallet },
   ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-background px-5 py-6 lg:flex">
+    <div className="min-h-screen bg-background text-foreground selection:bg-primary/25">
+      {/* Top gradient accent line */}
+      <div className="fixed inset-x-0 top-0 z-50 h-0.5 bg-gradient-to-r from-blue-600 via-sky-400 to-amber-400" />
+
+      {/* Desktop Left Sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border/80 bg-card/75 px-5 py-6 backdrop-blur-xl lg:flex">
         <Link
           to="/"
           onClick={handleLogoClick}
-          className="group flex items-center gap-3.5 rounded-xl px-2 py-1.5 transition-transform hover:scale-[1.02]"
+          className="group flex items-center gap-3.5 rounded-2xl px-2 py-1.5 transition-transform hover:scale-[1.02]"
         >
           <StitchlyLogoMark className="size-12 shrink-0 rounded-2xl shadow-lg shadow-blue-500/25 ring-2 ring-blue-500/30" />
           <span>
-            <span className="block bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-3xl font-black tracking-tight text-transparent leading-none">
+            <span className="block bg-gradient-to-r from-blue-500 via-sky-400 to-amber-400 bg-clip-text text-3xl font-black leading-none tracking-tight text-transparent">
               Stitchly
             </span>
             <span className="mt-1.5 block text-xs font-semibold text-muted-foreground">
-              Stitch your stories. Get paid.
+              Stitch stories. Get paid.
             </span>
           </span>
         </Link>
 
-        <nav aria-label="Main navigation" className="mt-12 grid gap-2">
+        <nav aria-label="Main navigation" className="mt-10 grid gap-2">
           {navigation.map(({ to, label, icon: Icon }) =>
             to === "/upload" ? (
               <Button
                 key={to}
                 asChild
-                className="justify-start gap-3 bg-blue-600 px-3 text-base text-white hover:bg-blue-700"
+                className="justify-start gap-3 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 py-5 text-base font-bold text-white shadow-md shadow-blue-500/20 hover:from-blue-700 hover:to-sky-600"
               >
-                <Link to={to} activeProps={{ className: "bg-blue-700 text-white" }}>
+                <Link to={to} activeProps={{ className: "ring-2 ring-blue-300/60" }}>
                   <Icon className="size-5" />
                   {label}
                 </Link>
               </Button>
             ) : (
-              <Button key={to} asChild variant="ghost" className="justify-start gap-3 px-3 text-base">
-                <Link to={to} activeProps={{ className: "bg-accent text-foreground" }}>
+              <Button
+                key={to}
+                asChild
+                variant="ghost"
+                className="justify-start gap-3 rounded-xl px-3.5 py-5 text-base font-semibold"
+              >
+                <Link to={to} activeProps={{ className: "bg-accent text-foreground font-bold" }}>
                   <Icon className="size-5" />
                   {label}
                 </Link>
@@ -511,51 +549,113 @@ export function LoopShell({ children }: LoopShellProps) {
           )}
         </nav>
 
-        <div className="mt-auto border-t border-border pt-5">
+        {/* Light / Dark Mode Switcher Card */}
+        <div className="mt-6 rounded-2xl border border-border/80 bg-muted/40 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-muted-foreground">
+              {isDark ? "Dark mode" : "Normal light mode"}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to normal light mode" : "Switch to dark mode"}
+              className="h-8 gap-1.5 rounded-full px-3 text-xs font-bold"
+            >
+              {isDark ? <Sun className="size-3.5 text-amber-400" /> : <Moon className="size-3.5 text-blue-500" />}
+              {isDark ? "Normal" : "Dark"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Desktop Account & Log Out */}
+        <div className="mt-auto border-t border-border/80 pt-5">
           {user ? (
-            <div className="flex items-center gap-3">
-              <span className="grid size-9 place-items-center rounded-full bg-secondary text-secondary-foreground">
-                <UserRound className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{user.email}</span>
-              <Button size="icon" variant="ghost" title="Sign out" aria-label="Sign out" onClick={signOut}>
-                <LogOut />
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5 rounded-xl bg-muted/40 px-3 py-2">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+                  <UserRound className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
+                  {user.email || user.phone || "Storyteller"}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void signOut()}
+                className="w-full gap-2 rounded-xl text-xs font-bold"
+              >
+                <LogOut className="size-3.5" /> Log out
               </Button>
             </div>
           ) : (
-            <Button asChild className="w-full">
-              <Link to="/login">Join Stitchly</Link>
+            <Button asChild className="w-full gap-2 rounded-xl font-bold">
+              <Link to="/login">
+                <LogIn className="size-4" /> Sign in / Join Stitchly
+              </Link>
             </Button>
           )}
         </div>
       </aside>
 
+      {/* Main Content Column */}
       <div className="min-h-screen lg:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 backdrop-blur-md sm:px-7">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-1.5 border-b border-border/80 bg-background/85 px-2.5 backdrop-blur-xl sm:gap-2 sm:px-7">
           <Link to="/" onClick={handleLogoClick} className="flex shrink-0 items-center gap-2 lg:hidden">
             <StitchlyLogoMark className="size-9 shrink-0 rounded-xl shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30" />
-            <span className="hidden bg-gradient-to-r from-blue-400 via-sky-300 to-amber-400 bg-clip-text text-xl font-black tracking-tight text-transparent xs:inline sm:inline">
+            <span className="hidden bg-gradient-to-r from-blue-500 via-sky-400 to-amber-400 bg-clip-text text-xl font-black tracking-tight text-transparent sm:inline">
               Stitchly
             </span>
           </Link>
 
           <CreatorSearchBar />
 
-          <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground xl:flex">
-              <Clapperboard className="size-4 text-primary" />
-              <span>Original stories only · 1 min+ unlocks 5s skippable ads</span>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="hidden items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-3 py-1 text-xs text-muted-foreground xl:flex">
+              <Sparkles className="size-3.5 text-amber-400" />
+              <span>1m+ original stories unlock 5s skippable ads</span>
             </div>
+
+            {/* Light / Dark Mode Toggle Button */}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to normal light mode" : "Switch to dark mode"}
+              title={isDark ? "Switch to normal light mode" : "Switch to dark mode"}
+              className="size-9 rounded-full border border-border/60 bg-muted/40"
+            >
+              {isDark ? <Sun className="size-4 text-amber-400" /> : <Moon className="size-4 text-blue-600" />}
+            </Button>
 
             <NotificationBell />
 
+            {/* Dedicated Mobile Sign In / Log Out Button in Top Bar */}
             {user ? (
-              <Button asChild size="sm" variant="outline" className="shrink-0 lg:hidden">
-                <Link to="/dashboard"><Wallet className="size-4" /> Studio</Link>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void signOut()}
+                aria-label="Log out"
+                className="h-9 gap-1.5 rounded-full px-2.5 text-xs font-bold lg:hidden"
+              >
+                <LogOut className="size-3.5" />
+                <span className="hidden xs:inline sm:inline">Log out</span>
               </Button>
             ) : (
-              <Button asChild size="sm" variant="outline" className="shrink-0 lg:hidden">
-                <Link to="/login">Sign in</Link>
+              <Button
+                asChild
+                size="sm"
+                className="h-9 gap-1.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 px-3 text-xs font-bold text-white lg:hidden"
+              >
+                <Link to="/login">
+                  <LogIn className="size-3.5" />
+                  <span>Sign in</span>
+                </Link>
               </Button>
             )}
           </div>
@@ -563,36 +663,76 @@ export function LoopShell({ children }: LoopShellProps) {
 
         {children}
 
-        <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground sm:px-7">
-          <p>Stitchly · Original content only · Stitch your stories &amp; get paid.</p>
+        <footer className="border-t border-border/80 px-4 py-6 text-center text-xs text-muted-foreground sm:px-7">
+          <p className="font-medium">Stitchly · Original stories only · Stitch your stories &amp; get paid.</p>
           <p className="mt-1">
-            <Link to="/terms" className="underline-offset-4 hover:underline">Terms</Link> ·{" "}
-            <Link to="/privacy" className="underline-offset-4 hover:underline">Privacy</Link>
+            <Link to="/terms" className="underline-offset-4 hover:underline">
+              Terms
+            </Link>{" "}
+            ·{" "}
+            <Link to="/privacy" className="underline-offset-4 hover:underline">
+              Privacy
+            </Link>
           </p>
         </footer>
 
-        <nav aria-label="Mobile navigation" className="mobile-safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-3 border-t border-border bg-background/95 px-2 pt-2 backdrop-blur-md lg:hidden">
+        {/* Dedicated 4-Tab Mobile Bottom Bar (For You, Stitch & Post, Studio, Sign In / Log Out) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="mobile-safe-bottom fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 border-t border-border/80 bg-background/90 px-2 pt-1.5 backdrop-blur-xl lg:hidden"
+        >
           {navigation.map(({ to, label, icon: Icon }) =>
             to === "/upload" ? (
               <Button
                 key={to}
                 asChild
                 size="sm"
-                className="h-12 flex-col gap-1 bg-blue-600 text-xs text-white hover:bg-blue-700"
+                className="h-12 flex-col gap-1 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 text-[11px] font-bold text-white shadow-sm"
               >
-                <Link to={to} activeProps={{ className: "bg-blue-700 text-white" }}>
-                  <Icon className="size-5" />
+                <Link to={to}>
+                  <Icon className="size-4" />
                   {label}
                 </Link>
               </Button>
             ) : (
-              <Button key={to} asChild variant="ghost" size="sm" className="h-12 flex-col gap-1 text-xs">
-                <Link to={to} activeProps={{ className: "text-primary" }}>
-                  <Icon className="size-5" />
+              <Button
+                key={to}
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-12 flex-col gap-1 rounded-xl text-[11px] font-semibold"
+              >
+                <Link to={to} activeProps={{ className: "bg-accent text-primary font-bold" }}>
+                  <Icon className="size-4" />
                   {label}
                 </Link>
               </Button>
             ),
+          )}
+
+          {user ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void signOut()}
+              className="h-12 flex-col gap-1 rounded-xl text-[11px] font-semibold text-muted-foreground hover:text-destructive"
+            >
+              <LogOut className="size-4" />
+              Log out
+            </Button>
+          ) : (
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-12 flex-col gap-1 rounded-xl text-[11px] font-bold text-primary"
+            >
+              <Link to="/login">
+                <LogIn className="size-4" />
+                Sign in
+              </Link>
+            </Button>
           )}
         </nav>
       </div>
