@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ArrowLeft, BadgeCheck, FastForward, Play, X } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Calendar, FastForward, Play, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,16 @@ function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function formatStoryDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-ZA", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
 }
 
 function WatchPage() {
@@ -263,7 +273,13 @@ function WatchPage() {
             </span>
             <div className="min-w-0">
               <p className="flex items-center gap-1 font-bold">@{video.creator_username}</p>
-              <p className="text-xs text-muted-foreground">{formatViews(row.view_count)} views</p>
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>{formatViews(row.view_count)} views</span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="size-3" /> {formatStoryDate(row.created_at)}
+                </span>
+              </p>
             </div>
           </div>
         </div>
@@ -294,7 +310,7 @@ function WatchPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{item.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {formatViews(item.view_count)} views · {formatDuration(item.duration_seconds)}
+                      {formatViews(item.view_count)} views · {formatDuration(item.duration_seconds)} · {formatStoryDate(item.created_at)}
                     </p>
                   </div>
                   <Play className="size-4 shrink-0 text-primary" />
