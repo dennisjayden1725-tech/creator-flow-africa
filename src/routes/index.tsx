@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, BadgeCheck, ChevronDown, Loader2, Play, Sparkles, Video } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, Calendar, ChevronDown, Loader2, Play, Sparkles, Video } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,28 +34,23 @@ function formatViews(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
+function formatPostDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-ZA", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Africa/Johannesburg",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-function formatStoryDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const formattedDate = new Intl.DateTimeFormat("en-ZA", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-
-  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (diffSec < 60) return `Just now · ${formattedDate}`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago · ${formattedDate}`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago · ${formattedDate}`;
-  return formattedDate;
 }
 
 function computeTrendingScore(row: Tables<"videos">): number {
@@ -81,6 +76,7 @@ function FeedPreviewCard({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [previewEnded, setPreviewEnded] = useState(false);
   const hasFullVideo = video.duration_seconds > 30;
+  const postedLabel = formatPostDate(row.created_at);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -155,8 +151,16 @@ function FeedPreviewCard({
               @{video.creator_username}
             </Link>
             <p className="mt-1 max-w-sm text-sm leading-5 text-white/90">{video.title}</p>
-            <p className="mt-1.5 text-xs text-white/75">
-              {formatViews(row.view_count)} views · {formatStoryDate(row.created_at)}
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-white/75">
+              <span>{formatViews(row.view_count)} views</span>
+              {postedLabel && (
+                <>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="size-3" /> {postedLabel}
+                  </span>
+                </>
+              )}
             </p>
             <div className="mt-3 flex items-center gap-2">
               <Button asChild size="sm" variant="secondary" className="gap-1.5">
@@ -402,7 +406,8 @@ function FeedPage() {
                           @{video.creator_username}
                         </button>
                         <p className="truncate text-xs text-muted-foreground">
-                          {video.title} {row ? `· ${formatStoryDate(row.created_at)}` : ""}
+                          {video.title}
+                          {row ? ` · ${formatPostDate(row.created_at)}` : ""}
                         </p>
                       </div>
                     </li>
