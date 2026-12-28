@@ -27,20 +27,23 @@ function formatViews(value: number): string {
   return new Intl.NumberFormat("en-ZA", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
+function formatPostDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-ZA", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Africa/Johannesburg",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-function formatStoryDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-ZA", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
 }
 
 function WatchPage() {
@@ -179,6 +182,8 @@ function WatchPage() {
     );
   }
 
+  const postedLabel = formatPostDate(row.created_at);
+
   return (
     <main className="mx-auto max-w-3xl px-4 pb-24 pt-6 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-2">
@@ -275,10 +280,14 @@ function WatchPage() {
               <p className="flex items-center gap-1 font-bold">@{video.creator_username}</p>
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{formatViews(row.view_count)} views</span>
-                <span>·</span>
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="size-3" /> {formatStoryDate(row.created_at)}
-                </span>
+                {postedLabel && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="size-3" /> {postedLabel}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -310,7 +319,7 @@ function WatchPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{item.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {formatViews(item.view_count)} views · {formatDuration(item.duration_seconds)} · {formatStoryDate(item.created_at)}
+                      {formatViews(item.view_count)} views · {formatPostDate(item.created_at)} · {formatDuration(item.duration_seconds)}
                     </p>
                   </div>
                   <Play className="size-4 shrink-0 text-primary" />
