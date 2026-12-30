@@ -95,13 +95,29 @@ function FeedPreviewCard({
     return () => window.clearInterval(interval);
   }, [hasFullVideo]);
 
+  // Auto-scroll to next story 4s after 30s preview finishes if viewer doesn't click Watch Full Story
+  useEffect(() => {
+    if (!previewEnded || !hasNext || !onScrollNext) return;
+    const timer = window.setTimeout(() => {
+      setPreviewEnded(false);
+      onScrollNext();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [previewEnded, hasNext, onScrollNext]);
+
+  function handleVideoEnded() {
+    if (hasNext && onScrollNext) {
+      onScrollNext();
+    }
+  }
+
   return (
     <article className="grid h-[calc(100svh-10.5rem)] min-h-[30rem] shrink-0 snap-start snap-always grid-cols-[minmax(0,1fr)_3.5rem] gap-2 py-1 sm:h-[calc(100svh-11rem)] sm:gap-3">
       <div
         ref={containerRef}
         className="relative mx-auto h-full w-full max-w-[26rem] overflow-hidden rounded-xl border border-border bg-black shadow-lg"
       >
-        <LoopVideoPlayer video={video} controls={!previewEnded} />
+        <LoopVideoPlayer video={video} controls={!previewEnded} onEnded={handleVideoEnded} />
 
         {previewEnded && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/85 px-6 text-center backdrop-blur-sm">
