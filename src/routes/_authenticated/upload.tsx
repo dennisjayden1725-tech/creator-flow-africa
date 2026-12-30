@@ -46,7 +46,7 @@ export const Route = createFileRoute("/_authenticated/upload")({
       { title: "Upload Video or Stitch Story — Stitchly" },
       {
         name: "description",
-        content: "Upload a video or stitch 5 gallery photos with 100 copyright-free beats on Stitchly.",
+        content: "Upload real videos or stitch real camera photos with 100 copyright-free beats on Stitchly.",
       },
     ],
   }),
@@ -156,12 +156,110 @@ function isImageFile(file: File): boolean {
   return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp");
 }
 
+function checkBlockedFilename(fileName: string): string | null {
+  const lower = fileName.toLowerCase();
+  if (
+    lower.includes("screenshot") ||
+    lower.includes("screen_shot") ||
+    lower.includes("screen-shot") ||
+    lower.includes("screencap") ||
+    lower.includes("screen_record") ||
+    lower.includes("screenrecord")
+  ) {
+    return `"${fileName}" was blocked because screenshots and screen recordings are not allowed. Upload real camera photos or videos of yourself.`;
+  }
+  if (
+    lower.includes("-wa0") ||
+    lower.includes("whatsapp image") ||
+    lower.includes("whatsapp video") ||
+    lower.startsWith("fb_img_") ||
+    lower.includes("tiktok") ||
+    lower.includes("instagram") ||
+    lower.includes("snapchat-")
+  ) {
+    return `"${fileName}" looks like a saved/reposted file from another app. Only original camera photos and videos are allowed.`;
+  }
+  return null;
+}
+
+function inspectPhotoQuality(img: HTMLImageElement, fileName: string): string | null {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+
+  if (w < 480 || h < 480) {
+    return `"${fileName}" is too low quality (${w}x${h}). Use real full-resolution camera photos.`;
+  }
+
+  // Check pixel variance to block blank/solid junk images and app screenshots with flat UI bars
+  const sampleW = 120;
+  const sampleH = Math.max(120, Math.round((h / w) * sampleW));
+  const canvas = document.createElement("canvas");
+  canvas.width = sampleW;
+  canvas.height = sampleH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.drawImage(img, 0, 0, sampleW, sampleH);
+  const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+
+  const regionVariance = (startY: number, endY: number) => {
+    let sum = 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let y = startY; y < endY; y++) {
+      for (let x = 4; x < sampleW - 4; x++) {
+        const idx = (y * sampleW + x) * 4;
+        const lum = 0.299 * data[idx]! + 0.587 * data[idx + 1]! + 0.114 * data[idx + 2]!;
+        sum += lum;
+        sumSq += lum * lum;
+        count++;
+      }
+    }
+    if (count === 0) return 999;
+    const mean = sum / count;
+    return sumSq / count - mean * mean;
+  };
+
+  const overallVar = regionVariance(0, sampleH);
+  if (overallVar < 110) {
+    return `"${fileName}" was blocked as a blank or solid-color junk image. Post real photos of yourself and your day.`;
+  }
+
+  // Tall phone screen aspect ratio (e.g. 9:19.5 / 9:20) + flat solid status/navigation UI bars = phone screenshot
+  const aspect = h / w;
+  if (aspect >= 1.88) {
+    const topStripH = Math.max(4, Math.round(sampleH * 0.035));
+    const botStripH = Math.max(4, Math.round(sampleH * 0.04));
+    const topVar = regionVariance(0, topStripH);
+    const botVar = regionVariance(sampleH - botStripH, sampleH);
+    if (topVar < 4 || botVar < 4) {
+      return `"${fileName}" looks like a phone screenshot (detected app status/navigation bar). Only real camera photos are allowed.`;
+    }
+  }
+
+  return null;
+}
+
 function probeMediaFile(file: File): Promise<{ kind: SlideKind; url: string; durationSeconds: number }> {
   return new Promise((resolve, reject) => {
+    const nameBlockReason = checkBlockedFilename(file.name);
+    if (nameBlockReason) {
+      reject(new Error(nameBlockReason));
+      return;
+    }
+
     const url = URL.createObjectURL(file);
     if (isImageFile(file)) {
       const img = new Image();
-      img.onload = () => resolve({ kind: "photo", url, durationSeconds: 12 });
+      img.onload = () => {
+        const qualityBlockReason = inspectPhotoQuality(img, file.name);
+        if (qualityBlockReason) {
+          URL.revokeObjectURL(url);
+          reject(new Error(qualityBlockReason));
+          return;
+        }
+        resolve({ kind: "photo", url, durationSeconds: 12 });
+      };
       img.onerror = () => {
         URL.revokeObjectURL(url);
         reject(new Error(`Could not load photo "${file.name}".`));
@@ -169,6 +267,7 @@ function probeMediaFile(file: File): Promise<{ kind: SlideKind; url: string; dur
       img.src = url;
       return;
     }
+
     const probe = document.createElement("video");
     probe.preload = "metadata";
     probe.playsInline = true;
@@ -643,7 +742,7 @@ function UploadPage() {
         MIXED_MIME_TYPES.includes(file.type) ||
         MIXED_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
       if (!typeOk) {
-        setError(`"${file.name}" is not supported. Pick photos (JPG/PNG) or videos (MP4/MOV).`);
+        setError(`"${file.name}" is not supported. Pick real camera photos (JPG/PNG) or videos (MP4/MOV).`);
         continue;
       }
       try {
@@ -657,7 +756,9 @@ function UploadPage() {
           caption: "",
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not read file.");
+        const msg = err instanceof Error ? err.message : "Could not read file.";
+        setError(msg);
+        toast.error(msg);
       }
     }
     if (added.length > 0) setSlides((prev) => [...prev, ...added]);
@@ -740,8 +841,8 @@ function UploadPage() {
 
     if (!user) return setError("Sign in to publish.");
     if (!title.trim()) return setError("Give your story or video a catchy title first.");
-    if (slides.length === 0) return setError("Select photos or a video first.");
-    if (!originalConfirmed) return setError("Please tick the Original Content & No Copyright Music box.");
+    if (slides.length === 0) return setError("Select real photos or a video first.");
+    if (!originalConfirmed) return setError("Please tick the Real Camera Photos & No Screenshots / Copyright Music box.");
     if (uploadsToday >= MAX_UPLOADS_PER_24_HOURS) {
       return setError(`You can publish up to ${MAX_UPLOADS_PER_24_HOURS} posts every 24 hours.`);
     }
@@ -837,7 +938,7 @@ function UploadPage() {
             </span>
             <h1 className="mt-2 text-2xl font-black tracking-tight">Create &amp; Get Paid</h1>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-              Upload a full video or stitch <strong>5 gallery photos</strong> with <strong>100 copyright-free beats</strong> to hit <strong>1 minute (1:00+)</strong> and earn from 5s skippable ads.
+              Upload a real video or stitch <strong>5 real camera photos</strong> with <strong>100 copyright-free beats</strong> to hit <strong>1 minute (1:00+)</strong> and earn from 5s skippable ads.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -884,7 +985,7 @@ function UploadPage() {
       {error && (
         <Alert variant="destructive" className="mb-6 rounded-xl">
           <AlertCircle className="h-4 w-4" />
-          <AlertTitle>Notice</AlertTitle>
+          <AlertTitle>Blocked or Invalid Media</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -935,7 +1036,7 @@ function UploadPage() {
           {mode === "video" && (
             <div className="space-y-3">
               <Label htmlFor="single-video-file" className="flex items-center gap-1.5">
-                <Video className="size-4 text-primary" /> Choose video file (MP4 or MOV) *
+                <Video className="size-4 text-primary" /> Choose original camera video (MP4 or MOV) *
               </Label>
               <Input
                 ref={singleVideoInputRef}
@@ -970,7 +1071,7 @@ function UploadPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="gallery-media" className="flex items-center gap-1.5">
-                    <ImagePlus className="size-4 text-primary" /> Pick photos or clips (up to {MAX_STITCH_SLIDES}) *
+                    <ImagePlus className="size-4 text-primary" /> Pick real camera photos or clips (no screenshots) *
                   </Label>
                   <span className="text-xs font-semibold text-muted-foreground">
                     Total: {durationToText(roundedTotalDuration)}
@@ -996,8 +1097,8 @@ function UploadPage() {
                 >
                   <ImagePlus className="size-5 text-primary" />
                   {slides.length === 0
-                    ? "Tap to select 5 photos from your gallery"
-                    : `Add more photos or clips (${slides.length}/${MAX_STITCH_SLIDES})`}
+                    ? "Tap to select 5 real photos from your camera roll"
+                    : `Add more real photos or clips (${slides.length}/${MAX_STITCH_SLIDES})`}
                 </Button>
 
                 {slides.length > 0 && (
@@ -1085,7 +1186,7 @@ function UploadPage() {
 
                     {slides.length < MAX_STITCH_SLIDES && !isBusy && (
                       <Button type="button" size="sm" variant="outline" onClick={() => stitchInputRef.current?.click()} className="gap-1.5 rounded-full text-xs">
-                        <Plus className="size-3.5" /> Add another photo or clip
+                        <Plus className="size-3.5" /> Add another real photo or clip
                       </Button>
                     )}
                   </div>
@@ -1217,9 +1318,9 @@ function UploadPage() {
             />
             <span>
               <strong className="flex items-center gap-1 text-foreground">
-                <ShieldCheck className="size-3.5 text-emerald-500" /> Original Content &amp; No Copyright Music *
+                <ShieldCheck className="size-3.5 text-emerald-500" /> Real Camera Photos &amp; No Screenshots / Copyright Music *
               </strong>
-              I confirm this content is my own original work with original audio or Stitchly&apos;s 100 built-in copyright-free beats.
+              I confirm these are real, original photos/videos of myself or my day — <strong>no screenshots, memes, reposted clips, or copyrighted music</strong>.
             </span>
           </label>
 
