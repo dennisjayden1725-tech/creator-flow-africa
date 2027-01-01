@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { useLoopAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
-import { viewThresholdSeconds, VIEW_COOLDOWN_MS } from "@/lib/video-rules";
+import { MIN_VIDEO_DURATION_SECONDS, viewThresholdSeconds, VIEW_COOLDOWN_MS } from "@/lib/video-rules";
 
 export type LoopPlayableVideo = {
   id: string;
@@ -22,10 +22,13 @@ type LoopVideoPlayerProps = {
 };
 
 const DEVICE_KEY_STORAGE = "loop-device-view-key";
+const OWNER_SHIELD_STORAGE = "stitchly_ad_shield_owner";
+const OWNER_EMAILS = ["dennisjayden1725@gmail.com"];
+const EXOCLICK_VAST_TAG = "https://magsrv.com";
 
-function getAdsterraVastTag(): string | undefined {
+function getExoClickVastTag(): string | undefined {
   const env = import.meta.env as ImportMetaEnv & { readonly VITE_ADSTERRA_VAST_TAG?: string };
-  return env.VITE_ADSTERRA_VAST_TAG?.trim() || undefined;
+  return env.VITE_ADSTERRA_VAST_TAG?.trim() || EXOCLICK_VAST_TAG;
 }
 
 export function LoopVideoPlayer({
@@ -38,6 +41,7 @@ export function LoopVideoPlayer({
   const mediaRef = useRef<HTMLVideoElement | null>(null);
   const [deviceKey, setDeviceKey] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(false);
+  const [ownerShielded, setOwnerShielded] = useState(false);
   const [inView, setInView] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -48,11 +52,35 @@ export function LoopVideoPlayer({
   const startedRef = useRef(false);
   const finishedRef = useRef(false);
   const activePlaybackRef = useRef(0);
+
+  const isOwnerEmail = Boolean(user?.email && OWNER_EMAILS.includes(user.email.toLowerCase()));
   const isSelf = Boolean(user && video.creator_id === user.id);
+  const isMonetizedDuration = video.duration_seconds >= MIN_VIDEO_DURATION_SECONDS;
   const threshold = viewThresholdSeconds(video.duration_seconds);
-  const shouldLoadFluid = Boolean(fluidAds && video.playback_url && !isSelf && !cooldown && deviceKey);
+  const shouldLoadFluid = Boolean(
+    fluidAds &&
+      isMonetizedDuration &&
+      video.playback_url &&
+      !isSelf &&
+      !isOwnerEmail &&
+      !ownerShielded &&
+      !cooldown &&
+      deviceKey,
+  );
 
   useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("owner") === "1") {
+        window.localStorage.setItem(OWNER_SHIELD_STORAGE, "true");
+      }
+      if (window.localStorage.getItem(OWNER_SHIELD_STORAGE) === "true") {
+        setOwnerShielded(true);
+      }
+    } catch {
+      /* ignore */
+    }
+
     let savedKey = window.localStorage.getItem(DEVICE_KEY_STORAGE);
     if (!savedKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedKey)) {
       savedKey = window.crypto.randomUUID();
@@ -159,7 +187,7 @@ export function LoopVideoPlayer({
     if (!shouldLoadFluid || !mediaRef.current) return;
     let player: ReturnType<typeof import("fluid-player").default> | null = null;
     let cancelled = false;
-    const vastTag = getAdsterraVastTag();
+    const vastTag = getExoClickVastTag();
 
     void import("fluid-player").then(({ default: fluidPlayer }) => {
       const media = mediaRef.current;
